@@ -242,6 +242,9 @@ ipcMain.handle("engine:importResolve", (_event, payload) =>
     ...(payload.sameProject ? ["--same-project"] : []),
   ]),
 );
+ipcMain.handle("engine:preview", (_event, target) =>
+  runEngine(["preview", target, "--json", "--buckets", "160", "--width", "480"]),
+);
 ipcMain.handle("engine:doctor", () => runEngine(["doctor"]));
 
 ipcMain.handle("path:kind", (_event, target) => {

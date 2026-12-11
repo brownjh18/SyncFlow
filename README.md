@@ -27,7 +27,7 @@ dev.ps1        one-shot launcher (installs what is missing, then runs the app)
 |---|---|
 | Capture-time sorting | Reads `com.apple.quicktime.creationdate` / `creation_time` / EXIF-style dates; falls back to file mtime and marks it |
 | Clip selection | Tick the clips to include before building; excluded files stay on disk but never reach the timeline |
-| List or tiles | Switch the clip browser between a compact table and metadata cards; the choice is remembered |
+| List or tiles | Switch the clip browser between a compact table and media cards; video tiles show a real thumbnail and audio tiles show a real waveform |
 | Video + audio timelines | Video on V1, audio on A1, butt-joined or with real clock gaps |
 | Waveform sync | GCC-PHAT coarse pass at 1 kHz, verified against the real waveform at 8 kHz, per-pair confidence score |
 | Recorder reuse | One long recorder file can serve many camera clips |

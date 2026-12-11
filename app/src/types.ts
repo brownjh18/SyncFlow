@@ -101,6 +101,15 @@ export interface BuildOptions {
   exclude: string[];
 }
 
+export interface PreviewData {
+  path: string;
+  kind: "video" | "audio";
+  thumbnail?: string;
+  thumbnail_error?: string;
+  waveform?: number[] | null;
+  duration?: number;
+}
+
 export interface AppInfo {
   repoRoot: string;
   engineCommand: string;
@@ -125,6 +134,7 @@ export interface SyncFlowApi {
     project?: string;
     sameProject?: boolean;
   }): Promise<EngineResult<unknown>>;
+  preview(target: string): Promise<EngineResult<PreviewData>>;
   doctor(): Promise<EngineResult<unknown>>;
   reveal(target: string): Promise<boolean>;
   openFolder(target: string): Promise<string>;

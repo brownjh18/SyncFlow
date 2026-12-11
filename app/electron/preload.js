@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("syncflow", {
   build: (options) => ipcRenderer.invoke("engine:build", options),
   sync: (payload) => ipcRenderer.invoke("engine:sync", payload),
   importResolve: (payload) => ipcRenderer.invoke("engine:importResolve", payload),
+  preview: (target) => ipcRenderer.invoke("engine:preview", target),
   doctor: () => ipcRenderer.invoke("engine:doctor"),
   reveal: (target) => ipcRenderer.invoke("shell:reveal", target),
   openFolder: (target) => ipcRenderer.invoke("shell:openFolder", target),

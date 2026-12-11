@@ -1,5 +1,6 @@
-import { formatDuration } from "../api";
-import type { MediaItem } from "../types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, formatDuration } from "../api";
+import type { MediaItem, PreviewData } from "../types";
 
 export type ClipView = "list" | "tiles";
 
@@ -127,12 +128,132 @@ function ListView({ items, excluded, onToggle, onToggleAll }: Omit<ClipBrowserPr
   );
 }
 
+type PreviewState = { status: "loading" | "ready" | "error"; data?: PreviewData };
+
+function usePreviews(items: MediaItem[], enabled: boolean): Map<string, PreviewState> {
+  const [previews, setPreviews] = useState<Map<string, PreviewState>>(new Map());
+  const previewsRef = useRef(previews);
+  previewsRef.current = previews;
+
+  const key = useMemo(
+    () => items.filter((item) => !item.error).map((item) => item.path).join("\n"),
+    [items],
+  );
+
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    const wanted = items.filter((item) => !item.error);
+
+    setPreviews((current) => {
+      const next = new Map<string, PreviewState>();
+      for (const item of wanted) {
+        const existing = current.get(item.path);
+        if (existing) next.set(item.path, existing);
+      }
+      return next;
+    });
+
+    const queue = wanted.filter((item) => !previewsRef.current.has(item.path));
+    let index = 0;
+
+    const runNext = async () => {
+      while (!cancelled) {
+        const current = index;
+        index += 1;
+        if (current >= queue.length) return;
+        const item = queue[current];
+        setPreviews((prev) => {
+          if (prev.has(item.path)) return prev;
+          const next = new Map(prev);
+          next.set(item.path, { status: "loading" });
+          return next;
+        });
+        try {
+          const response = await api.preview(item.path);
+          if (cancelled) return;
+          setPreviews((prev) => {
+            const next = new Map(prev);
+            if (response.ok && response.data) {
+              next.set(item.path, { status: "ready", data: response.data });
+            } else {
+              next.set(item.path, { status: "error" });
+            }
+            return next;
+          });
+        } catch {
+          if (cancelled) return;
+          setPreviews((prev) => {
+            const next = new Map(prev);
+            next.set(item.path, { status: "error" });
+            return next;
+          });
+        }
+      }
+    };
+
+    // A small amount of parallelism keeps the UI responsive without spawning too
+    // many ffmpeg processes at once.
+    const workers = Array.from({ length: Math.min(2, queue.length) }, () => runNext());
+    void Promise.all(workers);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, key, items]);
+
+  return previews;
+}
+
+function Waveform({ peaks }: { peaks: number[] }) {
+  const width = Math.max(peaks.length, 1);
+  const height = 56;
+  const mid = height / 2;
+  const barWidth = width / peaks.length;
+  return (
+    <svg
+      className="clip-waveform"
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      aria-hidden
+    >
+      <line className="clip-waveform-mid" x1="0" y1={mid} x2={width} y2={mid} />
+      {peaks.map((peak, index) => {
+        const value = Math.max(0.02, Math.min(1, peak));
+        const barHeight = value * (height * 0.42);
+        const x = index * barWidth + barWidth * 0.18;
+        const w = Math.max(0.6, barWidth * 0.64);
+        return (
+          <rect
+            key={index}
+            className="clip-waveform-bar"
+            x={x}
+            y={mid - barHeight}
+            width={w}
+            height={barHeight * 2}
+            rx={Math.min(w, 1.2)}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
 function TilesView({ items, excluded, onToggle }: Omit<ClipBrowserProps, "view" | "onToggleAll">) {
+  const previews = usePreviews(items, true);
+
   return (
     <>
       <div className="clip-grid">
         {items.map((item) => {
           const off = excluded.has(item.path);
+          const preview = previews.get(item.path);
+          const thumb = preview?.data?.thumbnail;
+          const waveform =
+            item.kind === "audio" && preview?.data?.waveform && preview.data.waveform.length > 0
+              ? preview.data.waveform
+              : null;
+
           return (
             <article
               key={item.path}
@@ -155,15 +276,25 @@ function TilesView({ items, excluded, onToggle }: Omit<ClipBrowserProps, "view" 
                   aria-label={`Include ${item.name}`}
                 />
                 <span className="clip-tile-kind">{item.kind}</span>
-                {item.kind === "video" ? (
+
+                {item.kind === "video" && thumb ? (
+                  <img className="clip-tile-image" src={thumb} alt="" loading="lazy" />
+                ) : item.kind === "video" ? (
                   <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                     <path d="M8 5v14l11-7z" />
                   </svg>
+                ) : waveform ? (
+                  <Waveform peaks={waveform} />
                 ) : (
                   <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                     <path d="M4 9h2v6H4zM8 5h2v14H8zM12 8h2v8h-2zM16 4h2v16h-2zM20 10h2v4h-2z" />
                   </svg>
                 )}
+
+                {preview?.status === "loading" && !thumb && !waveform && !item.error && (
+                  <span className="clip-tile-loading" aria-hidden />
+                )}
+
                 <span className="clip-tile-duration mono">{formatDuration(item.duration)}</span>
                 {off && <span className="clip-tile-off-label">Excluded</span>}
               </div>

@@ -368,6 +368,32 @@ def cmd_import_resolve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_preview(args: argparse.Namespace) -> int:
+    from .preview import build_preview
+
+    try:
+        payload = build_preview(args.file, buckets=args.buckets, width=args.width)
+    except Exception as exc:  # noqa: BLE001
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+    else:
+        kind = payload.get("kind")
+        if kind == "audio":
+            peaks = payload.get("waveform") or []
+            print(f"{payload.get('path')}\n  kind      audio\n  waveform  {len(peaks)} buckets")
+        else:
+            thumb = payload.get("thumbnail")
+            print(
+                f"{payload.get('path')}\n  kind      video\n  thumbnail {'yes' if thumb else 'no'}"
+            )
+            if payload.get("thumbnail_error"):
+                print(f"  error     {payload['thumbnail_error']}")
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     from .ffbin import find_ffmpeg
 
@@ -482,6 +508,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-launch", action="store_true",
                    help="do not start Resolve if it is closed")
     p.set_defaults(func=cmd_import_resolve)
+
+    p = sub.add_parser("preview", help="generate a thumbnail or waveform preview for one file")
+    p.add_argument("file")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--buckets", type=int, default=160, help="waveform bucket count")
+    p.add_argument("--width", type=int, default=480, help="thumbnail width in pixels")
+    p.set_defaults(func=cmd_preview)
 
     p = sub.add_parser("doctor", help="check the environment")
     p.set_defaults(func=cmd_doctor)

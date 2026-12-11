@@ -17,10 +17,31 @@ class FakeTimeline:
         return self.name
 
 
+class FakeMediaPool:
+    def __init__(self, project: "FakeProject", *, fail_first: bool = False, none_first: bool = False):
+        self.project = project
+        self.imports: list[tuple[str, dict | None]] = []
+        self.fail_first = fail_first
+        self.none_first = none_first
+        self.calls = 0
+
+    def ImportTimelineFromFile(self, path: str, options: dict | None = None):
+        self.calls += 1
+        self.imports.append((path, options))
+        if self.fail_first and self.calls == 1:
+            raise RuntimeError("boom")
+        if self.none_first and self.calls == 1:
+            return None
+        timeline = FakeTimeline((options or {}).get("timelineName", "imported"))
+        self.project.timelines.append(timeline)
+        return timeline
+
+
 class FakeProject:
     def __init__(self, name: str, timelines: list[FakeTimeline] | None = None) -> None:
         self.name = name
         self.timelines = list(timelines or [])
+        self.media_pool: FakeMediaPool | None = None
 
     def GetName(self) -> str:
         return self.name
@@ -38,7 +59,7 @@ class FakeProject:
         return None
 
     def GetMediaPool(self):
-        return None
+        return self.media_pool
 
 
 class FakeProjectManager:
@@ -158,3 +179,77 @@ def test_same_project_names_an_untitled_project(monkeypatch, fcpxml):
     assert project.GetName() == "Morning"
     assert manager.closed == []
     assert manager.created == []
+
+
+class FakeProjectManagerNoImport:
+    # Resolve 21.1.2 exposes ImportTimelineFromFile on MediaPool, not ProjectManager.
+    def __init__(self, project: FakeProject | None) -> None:
+        self.project = project
+        self.closed: list[str] = []
+        self.created: list[str] = []
+        self.saves = 0
+
+    def GetCurrentProject(self):
+        return self.project
+
+    def GetProjectListInCurrentFolder(self):
+        return [self.project.name] if self.project else []
+
+    def SaveProject(self) -> bool:
+        self.saves += 1
+        return True
+
+    def CloseProject(self, project) -> bool:
+        self.closed.append(project.GetName())
+        self.project = None
+        return True
+
+    def CreateProject(self, name: str):
+        self.project = FakeProject(name)
+        self.created.append(name)
+        return self.project
+
+
+def test_import_prefers_media_pool_when_project_manager_lacks_method(monkeypatch, fcpxml):
+    project = FakeProject("Edit")
+    project.media_pool = FakeMediaPool(project)
+    manager = FakeProjectManagerNoImport(project)
+    _install(monkeypatch, manager)
+
+    name = resolve_api.import_fcpxml(fcpxml, "Take 1", same_project=True, launch=False)
+
+    assert name == "Take 1"
+    assert project.media_pool.imports == [(str(fcpxml), {"timelineName": "Take 1"})]
+
+
+def test_import_retries_when_media_pool_returns_none(monkeypatch, fcpxml):
+    project = FakeProject("Edit")
+    project.media_pool = FakeMediaPool(project, none_first=True)
+    manager = FakeProjectManagerNoImport(project)
+    _install(monkeypatch, manager)
+
+    name = resolve_api.import_fcpxml(fcpxml, "Take 2", same_project=True, launch=False)
+
+    assert name == "Take 2"
+    assert project.media_pool.calls == 2
+
+
+def test_import_surfaces_media_pool_error(monkeypatch, fcpxml):
+    project = FakeProject("Edit")
+    project.media_pool = FakeMediaPool(project)
+    manager = FakeProjectManagerNoImport(project)
+    _install(monkeypatch, manager)
+
+    def always_fail(path: str, options: dict | None = None):
+        raise RuntimeError("media pool refused")
+
+    project.media_pool.ImportTimelineFromFile = always_fail  # type: ignore[assignment]
+
+    with pytest.raises(RuntimeError) as exc:
+        resolve_api.import_fcpxml(fcpxml, "Take 3", same_project=True, launch=False)
+
+    message = str(exc.value)
+    assert "media pool refused" in message
+    # The real MediaPool failure must be visible (old code hid it behind the
+    # ProjectManager "does not expose" message).
+    assert "MediaPool.ImportTimelineFromFile" in message

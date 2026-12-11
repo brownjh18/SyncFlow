@@ -347,27 +347,50 @@ def _import_timeline(project_manager, project, path: Path, base_name: str | None
     """Import the FCPXML into ``project`` under a unique timeline name."""
     timeline_name = _unique_timeline_name(project, base_name, path.stem)
     options = {"timelineName": timeline_name}
+    errors: list[str] = []
 
-    timeline, import_error = _attempt(
-        project_manager, "ImportTimelineFromFile", str(path), options
+    # Resolve 20/21 exposes this on MediaPool; some older scripting builds exposed
+    # it on ProjectManager. Try both and surface the real failure.
+    targets: list[tuple[str, object]] = []
+    media_pool = _try(project, "GetMediaPool")
+    if media_pool is not None:
+        targets.append(("MediaPool", media_pool))
+    if project_manager is not None:
+        targets.append(("ProjectManager", project_manager))
+
+    for label, obj in targets:
+        timeline, err = _attempt(obj, "ImportTimelineFromFile", str(path), options)
+        if timeline is not None:
+            return str(_try(timeline, "GetName") or timeline_name)
+
+        if err is not None:
+            errors.append(f"{label}.ImportTimelineFromFile: {err}")
+        else:
+            # Resolve sometimes returns None while it is still settling; retry once.
+            time.sleep(0.4)
+            timeline, retry_err = _attempt(obj, "ImportTimelineFromFile", str(path), options)
+            if timeline is not None:
+                return str(_try(timeline, "GetName") or timeline_name)
+            if retry_err is not None:
+                errors.append(f"{label}.ImportTimelineFromFile retry: {retry_err}")
+            else:
+                errors.append(f"{label}.ImportTimelineFromFile returned no timeline")
+
+    # Last resort: some builds accept the import without an options dict.
+    if media_pool is not None:
+        timeline, err = _attempt(media_pool, "ImportTimelineFromFile", str(path))
+        if timeline is not None:
+            _try(timeline, "SetName", timeline_name)
+            return str(_try(timeline, "GetName") or timeline_name)
+        if err is not None:
+            errors.append(f"MediaPool.ImportTimelineFromFile (no options): {err}")
+        else:
+            errors.append("MediaPool.ImportTimelineFromFile (no options) returned no timeline")
+
+    detail = f" ({'; '.join(errors)})" if errors else ""
+    raise RuntimeError(
+        f"Resolve refused the timeline import{detail}. Try File > Import > Timeline manually."
     )
-    if timeline is None:
-        # Older builds expose the call on MediaPool instead.
-        media_pool = _try(project, "GetMediaPool")
-        if media_pool is not None:
-            timeline, second_error = _attempt(
-                media_pool, "ImportTimelineFromFile", str(path), options
-            )
-            if import_error is None:
-                import_error = second_error
-
-    if timeline is None:
-        detail = f" ({import_error})" if import_error else ""
-        raise RuntimeError(
-            f"Resolve refused the timeline import{detail}. Try File > Import > Timeline manually."
-        )
-
-    return str(_try(timeline, "GetName") or timeline_name)
 
 
 def import_fcpxml(
