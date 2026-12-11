@@ -53,11 +53,12 @@ def test_fcpxml_structure():
 
     sequence = root.find("library/event/project/sequence")
     assert sequence is not None
+    assert sequence.get("tcStart") == "3600s"
     spine = sequence.find("spine")
     clips = spine.findall("asset-clip")
     assert len(clips) == 3
-    # Primary storyline starts at zero and is frame-quantized.
-    assert clips[0].get("offset") == "0s"
+    # Primary storyline starts at the 1-hour origin and is frame-quantized.
+    assert clips[0].get("offset") == "3600s"
     assert clips[0].get("duration") == "5s"
 
     # Audio lives on lane -1 and is a connected clip.
@@ -97,7 +98,7 @@ def test_fcpxml_sync_lanes_and_offsets():
     spine = root.find("library/event/project/sequence/spine")
     audio_clip = root.find("library/event/project/sequence/spine/asset-clip[@lane='-1']")
     assert audio_clip is not None
-    assert audio_clip.get("start") == "2s"  # 2 s trimmed off the recorder head
+    assert audio_clip.get("start") == "3602s"  # 1-hour origin + 2 s trimmed off the recorder head
     video_clip = [c for c in spine.findall("asset-clip") if c.get("lane") is None][0]
     assert video_clip.get("srcEnable") == "video"  # scratch audio is dropped
 

@@ -14,6 +14,8 @@ from ..timeline import Clip, Timeline, Track
 from ..util import fcpxml_time, frame_duration, pathurl, xml_escape
 
 FCPXML_VERSION = "1.9"
+# Standard 01:00:00:00 origin. Resolve's FCPXML importer rejects 0s in some cases.
+TC_START = Fraction(3600, 1)
 
 
 class _Resources:
@@ -34,7 +36,11 @@ class _Resources:
             return self._formats[key]
         rid = self._id()
         fd = Fraction(fps_den, fps_num) if fps_num else Fraction(1, 25)
-        name = f"FFVideoFormat{height}p{round(fps_num / fps_den) if fps_den else 25}"
+        rate = round(fps_num / fps_den) if fps_den else 25
+        if width >= height:
+            name = f"FFVideoFormat{height}p{rate}"
+        else:
+            name = f"FFVideoFormat{width}x{height}p{rate}"
         self._items.append(
             f'    <format id="{rid}" name="{name}" frameDuration="{fcpxml_time(fd)}" '
             f'width="{width}" height="{height}"/>'
@@ -50,7 +56,7 @@ class _Resources:
         attrs = [
             f'id="{rid}"',
             f'name="{xml_escape(clip.name)}"',
-            'start="0s"',
+            f'start="{fcpxml_time(TC_START)}"',
             f'duration="{duration}"',
             f'hasVideo="{1 if clip.kind == "video" else 0}"',
             f'hasAudio="{1 if clip.has_audio else 0}"',
@@ -82,13 +88,16 @@ def _clip_element(
     lane: int | None,
 ) -> str:
     def t(frames: int) -> str:
+        return fcpxml_time(TC_START + Fraction(frames) * sequence_fd)
+
+    def d(frames: int) -> str:
         return fcpxml_time(Fraction(frames) * sequence_fd)
 
     attrs = [
         f'ref="{ref}"',
         f'offset="{t(clip.record_in)}"',
         f'start="{t(clip.source_in)}"',
-        f'duration="{t(clip.duration)}"',
+        f'duration="{d(clip.duration)}"',
         f'name="{xml_escape(clip.name)}"',
     ]
     if lane is not None:
@@ -141,7 +150,7 @@ def build(timeline: Timeline) -> str:
   <library>
     <event name="{xml_escape(timeline.name)}">
       <project name="{xml_escape(timeline.name)}">
-        <sequence format="{seq_fmt}" duration="{duration}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+        <sequence format="{seq_fmt}" duration="{duration}" tcStart="{fcpxml_time(TC_START)}" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
           <spine>
 {spine}
           </spine>
