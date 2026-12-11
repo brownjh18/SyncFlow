@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { api, describeFailure, joinPath } from "./api";
 import type { AppInfo, BuildOptions, BuildPayload, MediaItem, Theme } from "./types";
-import { ClipTable } from "./components/ClipTable";
+import { ClipBrowser } from "./components/ClipBrowser";
+import type { ClipView } from "./components/ClipBrowser";
 import { TimelineBar } from "./components/TimelineBar";
 import { SyncPanel } from "./components/SyncPanel";
 import logoUrl from "./assets/syncflow-mark.png";
@@ -13,6 +14,14 @@ type Tab = "clips" | "timeline" | "outputs";
 function initialTheme(): Theme {
   const stored = document.documentElement.dataset.theme;
   return stored === "light" ? "light" : "dark";
+}
+
+function initialView(): ClipView {
+  try {
+    return localStorage.getItem("syncflow-view") === "tiles" ? "tiles" : "list";
+  } catch {
+    return "list";
+  }
 }
 
 const FORMATS = [
@@ -33,6 +42,9 @@ export default function App() {
   const [diagnostics, setDiagnostics] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [view, setView] = useState<ClipView>(initialView);
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [resolving, setResolving] = useState(false);
 
   const [mode, setMode] = useState<"sort" | "sync">("sort");
   const [layout, setLayout] = useState<"sequential" | "absolute">("sequential");
@@ -60,6 +72,14 @@ export default function App() {
     void api.setTheme(theme);
   }, [theme]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem("syncflow-view", view);
+    } catch {
+      /* storage may be unavailable */
+    }
+  }, [view]);
+
   const outDir = folder ? joinPath(folder, "_syncflow") : null;
 
   const scanFolder = useCallback(async (dir: string) => {
@@ -67,6 +87,7 @@ export default function App() {
     setError(null);
     setNotice(null);
     setResult(null);
+    setExcluded(new Set());
     try {
       const response = await api.scan(dir);
       if (response.ok && response.data) {
@@ -134,6 +155,7 @@ export default function App() {
       fps,
       formats,
       name: name.trim(),
+      exclude: [...excluded],
     };
     setBusy("build");
     setError(null);
@@ -151,19 +173,33 @@ export default function App() {
     } finally {
       setBusy(null);
     }
-  }, [folder, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, fps, formats, name]);
+  }, [folder, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, fps, formats, name, excluded]);
 
   const sendToResolve = useCallback(async () => {
     const file = result?.files?.fcpxml;
-    if (!file) return;
+    if (!file || resolving) return;
     setError(null);
-    const response = await api.importResolve({ file, name: result?.timeline.name });
-    if (response.ok) {
-      setNotice("Timeline sent to DaVinci Resolve.");
-    } else {
-      setError(describeFailure(response));
+    setNotice("Starting DaVinci Resolve, creating a project, and importing the timeline...");
+    setResolving(true);
+    try {
+      const response = await api.importResolve({
+        file,
+        name: result?.timeline.name,
+        project: result?.timeline.name,
+      });
+      if (response.ok) {
+        setNotice(`Imported "${result?.timeline.name}" into a new DaVinci Resolve project.`);
+      } else {
+        setNotice(null);
+        setError(describeFailure(response));
+      }
+    } catch (err) {
+      setNotice(null);
+      setError(String(err));
+    } finally {
+      setResolving(false);
     }
-  }, [result]);
+  }, [result, resolving]);
 
   const checkSetup = useCallback(async () => {
     setDiagnostics("Checking engine...");
@@ -171,17 +207,25 @@ export default function App() {
     setDiagnostics((response.stdout || response.stderr || "no output").trim());
   }, []);
 
+  const includedWorking = useMemo(
+    () => (items ?? []).filter((item) => !item.error && !excluded.has(item.path)),
+    [items, excluded],
+  );
+
   const summary = useMemo(() => {
     const list = items ?? [];
     const working = list.filter((item) => !item.error);
     return {
       total: list.length,
+      selectable: working.length,
+      included: includedWorking.length,
       videos: working.filter((item) => item.kind === "video").length,
       audios: working.filter((item) => item.kind === "audio").length,
+      includedVideos: includedWorking.filter((item) => item.kind === "video").length,
       mtime: working.filter((item) => item.timestamp_source === "mtime").length,
       broken: list.filter((item) => item.error).length,
     };
-  }, [items]);
+  }, [items, includedWorking]);
 
   const toggleFormat = (id: string) => {
     setFormats((current) =>
@@ -189,7 +233,32 @@ export default function App() {
     );
   };
 
-  const canBuild = Boolean(folder) && formats.length > 0 && busy === null && (items?.length ?? 0) > 0;
+  const toggleClip = useCallback((path: string) => {
+    setExcluded((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
+
+  const setAllClips = useCallback(
+    (include: boolean) => {
+      setExcluded(
+        include
+          ? new Set()
+          : new Set((items ?? []).filter((item) => !item.error).map((item) => item.path)),
+      );
+    },
+    [items],
+  );
+
+  const canBuild =
+    Boolean(folder) &&
+    formats.length > 0 &&
+    busy === null &&
+    includedWorking.length > 0 &&
+    (mode === "sort" || summary.includedVideos > 0);
 
   return (
     <div
@@ -394,6 +463,7 @@ export default function App() {
                 <>
                   <span>{summary.total} files</span>
                   <span className="dot" />
+                  <span>{summary.included} of {summary.selectable} selected</span>
                   <span>{summary.videos} video</span>
                   <span>{summary.audios} audio</span>
                   {summary.mtime > 0 && <span className="warn-text">{summary.mtime} by mtime</span>}
@@ -447,7 +517,48 @@ export default function App() {
         )}
 
         <div className="panes">
-          {tab === "clips" && items && <ClipTable items={items} />}
+          {tab === "clips" && items && (
+            <div className="clips-toolbar">
+              <div className="segmented view-switch" role="group" aria-label="Clip layout">
+                <button
+                  type="button"
+                  className={view === "list" ? "active" : ""}
+                  onClick={() => setView("list")}
+                  title="List view"
+                >
+                  List
+                </button>
+                <button
+                  type="button"
+                  className={view === "tiles" ? "active" : ""}
+                  onClick={() => setView("tiles")}
+                  title="Tile view"
+                >
+                  Tiles
+                </button>
+              </div>
+              <div className="selection-tools">
+                <span className="muted">
+                  {summary.included} of {summary.selectable} included
+                </span>
+                <button type="button" className="link" onClick={() => setAllClips(true)}>
+                  Select all
+                </button>
+                <button type="button" className="link" onClick={() => setAllClips(false)}>
+                  Select none
+                </button>
+              </div>
+            </div>
+          )}
+          {tab === "clips" && items && (
+            <ClipBrowser
+              items={items}
+              excluded={excluded}
+              view={view}
+              onToggle={toggleClip}
+              onToggleAll={setAllClips}
+            />
+          )}
           {tab === "clips" && !items && (
             <div className="empty-state">
               <h2>Pick a shoot folder</h2>
@@ -518,8 +629,12 @@ export default function App() {
                   </li>
                 </ul>
                 <div className="actions">
-                  <button type="button" onClick={sendToResolve} disabled={!result.files.fcpxml}>
-                    Send to Resolve
+                  <button
+                    type="button"
+                    onClick={sendToResolve}
+                    disabled={!result.files.fcpxml || resolving}
+                  >
+                    {resolving ? "Sending to Resolve..." : "Send to Resolve"}
                   </button>
                   <button
                     type="button"

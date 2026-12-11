@@ -10,6 +10,7 @@ import argparse
 import csv
 import json
 import logging
+import os
 import sys
 from collections import Counter
 from fractions import Fraction
@@ -208,6 +209,13 @@ def cmd_build(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     infos = scan(args.directory, recursive=not args.non_recursive, workers=args.workers)
+
+    # The desktop app passes unchecked clips here so a scan only has to happen
+    # once, while the timeline still respects the user's selection.
+    excluded = {os.path.normcase(str(Path(p).resolve())) for p in (args.exclude or [])}
+    if excluded:
+        infos = [i for i in infos if os.path.normcase(i.path) not in excluded]
+
     if not infos:
         print(f"No media found in {args.directory}", file=sys.stderr)
         return 2
@@ -346,7 +354,12 @@ def cmd_import_resolve(args: argparse.Namespace) -> int:
     from .export import resolve_api
 
     try:
-        name = resolve_api.import_fcpxml(args.file, args.name)
+        name = resolve_api.import_fcpxml(
+            args.file,
+            args.name,
+            project_name=args.project,
+            launch=not args.no_launch,
+        )
     except Exception as exc:  # noqa: BLE001
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -382,6 +395,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     try:
         from .export import resolve_api
 
+        print(f"resolve app   {resolve_api.find_resolve_executable() or 'not found'}")
         print(f"resolve       {'connected' if resolve_api.is_available() else 'not running / scripting off'}")
     except Exception as exc:  # noqa: BLE001
         print(f"resolve       unavailable ({exc})")
@@ -443,6 +457,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--drift", action="store_true", help="estimate clock drift (slower)")
     p.add_argument("--format", nargs="+", default=None,
                    help=f"output formats: {', '.join(available_formats())}")
+    p.add_argument("--exclude", nargs="+", default=None, metavar="PATH",
+                   help="media files to leave out of the timeline")
     p.add_argument("--name", default=None, help="timeline name")
     p.add_argument("--json", action="store_true", help="print a machine-readable summary")
     p.add_argument("-r", "--non-recursive", action="store_true")
@@ -457,7 +473,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("import-resolve", help="send an FCPXML timeline to a running Resolve")
     p.add_argument("file")
-    p.add_argument("--name", default=None)
+    p.add_argument("--name", default=None, help="timeline name inside Resolve")
+    p.add_argument("--project", default=None,
+                   help="Resolve project name to create (default: timeline name)")
+    p.add_argument("--no-launch", action="store_true",
+                   help="do not start Resolve if it is closed")
     p.set_defaults(func=cmd_import_resolve)
 
     p = sub.add_parser("doctor", help="check the environment")

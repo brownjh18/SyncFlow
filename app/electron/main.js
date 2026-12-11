@@ -99,6 +99,9 @@ function buildArgs(options) {
   }
 
   if (options.fps && options.fps !== "auto") args.push("--fps", options.fps);
+  if (Array.isArray(options.exclude) && options.exclude.length) {
+    args.push("--exclude", ...options.exclude);
+  }
   if (Array.isArray(options.formats) && options.formats.length) {
     args.push("--format", ...options.formats);
   }
@@ -235,6 +238,7 @@ ipcMain.handle("engine:importResolve", (_event, payload) =>
     "import-resolve",
     payload.file,
     ...(payload.name ? ["--name", payload.name] : []),
+    ...(payload.project ? ["--project", payload.project] : []),
   ]),
 );
 ipcMain.handle("engine:doctor", () => runEngine(["doctor"]));

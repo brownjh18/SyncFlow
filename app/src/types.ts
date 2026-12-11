@@ -98,6 +98,7 @@ export interface BuildOptions {
   fps: string;
   formats: string[];
   name: string;
+  exclude: string[];
 }
 
 export interface AppInfo {
@@ -118,7 +119,7 @@ export interface SyncFlowApi {
     target: string;
     maxOffset?: number;
   }): Promise<EngineResult<unknown>>;
-  importResolve(payload: { file: string; name?: string }): Promise<EngineResult<unknown>>;
+  importResolve(payload: { file: string; name?: string; project?: string }): Promise<EngineResult<unknown>>;
   doctor(): Promise<EngineResult<unknown>>;
   reveal(target: string): Promise<boolean>;
   openFolder(target: string): Promise<string>;

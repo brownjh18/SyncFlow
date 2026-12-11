@@ -1,14 +1,25 @@
-"""Talk to a running DaVinci Resolve instance through its scripting API.
+"""Talk to DaVinci Resolve through its scripting API.
 
 Importing the FCPXML we generate is the most reliable path: Resolve's own
 importer handles gaps, lanes, and rate conforms, so we get a real timeline with
 correct offsets instead of hand-appending clips frame by frame.
+
+The handoff is deliberately opinionated, because leaving a half-open project
+behind is worse than being slow:
+
+* if Resolve is closed, launch it and wait for scripting to come up;
+* if a project is already open, save and close it;
+* create a fresh project named after the timeline, save it, then import.
 """
 
 from __future__ import annotations
 
 import os
+import re
+import subprocess
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 
 _MODULE_HINTS = [
@@ -24,10 +35,22 @@ _MODULE_HINTS = [
     Path("/opt/resolve/libs/Fusion/Modules"),
 ]
 
+_APP_CANDIDATES = [
+    Path(r"C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe"),
+    Path(r"C:\Program Files (x86)\Blackmagic Design\DaVinci Resolve\Resolve.exe"),
+    Path("/Applications/DaVinci Resolve/DaVinci Resolve.app"),
+    Path("/opt/resolve/bin/resolve"),
+    Path("/usr/bin/resolve"),
+]
+
 
 class ResolveUnavailable(RuntimeError):
     pass
 
+
+# --------------------------------------------------------------------------
+# module + connection
+# --------------------------------------------------------------------------
 
 def _import_module():
     for hint in _MODULE_HINTS:
@@ -46,7 +69,19 @@ def _import_module():
 def connect():
     """Return the running Resolve application object."""
     dvr = _import_module()
-    resolve = dvr.scriptapp("Resolve")
+
+    # A partially initialised module exposes ``scriptapp`` as None, which would
+    # surface as the cryptic "'NoneType' object is not callable". Detect it and
+    # explain what to do instead.
+    scriptapp = getattr(dvr, "scriptapp", None)
+    if not callable(scriptapp):
+        raise ResolveUnavailable(
+            "The Resolve scripting module loaded but is not usable. In Resolve, set "
+            "Preferences > System > General > External scripting using = Local and "
+            "restart Resolve. Make sure Resolve and this Python install are both 64-bit."
+        )
+
+    resolve = scriptapp("Resolve")
     if resolve is None:
         raise ResolveUnavailable(
             "Could not attach to Resolve. Make sure it is running and external "
@@ -63,31 +98,264 @@ def is_available() -> bool:
         return False
 
 
-def import_fcpxml(fcpxml_path: str | Path, name: str | None = None) -> str:
-    """Import an FCPXML file as a new timeline. Returns the timeline name."""
+def find_resolve_executable() -> str | None:
+    """Locate the Resolve application so we can start it when it is closed."""
+    override = os.environ.get("SYNCFLOW_RESOLVE")
+    if override and Path(override).exists():
+        return str(Path(override))
+
+    candidates: list[Path] = []
+    if sys.platform == "win32":
+        for var in ("PROGRAMFILES", "PROGRAMFILES(X86)"):
+            base = os.environ.get(var)
+            if base:
+                candidates.append(
+                    Path(base) / "Blackmagic Design" / "DaVinci Resolve" / "Resolve.exe"
+                )
+    candidates.extend(_APP_CANDIDATES)
+
+    for candidate in candidates:
+        try:
+            if candidate.exists():
+                return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def _launch_resolve(executable: str) -> None:
+    """Start Resolve without tying it to the CLI process."""
+    if sys.platform == "darwin" and executable.endswith(".app"):
+        subprocess.Popen(
+            ["open", "-a", executable],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+
+    kwargs: dict[str, object] = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = 0x00000008  # DETACHED_PROCESS
+        kwargs["close_fds"] = True
+    else:
+        kwargs["start_new_session"] = True
+        kwargs["stdout"] = subprocess.DEVNULL
+        kwargs["stderr"] = subprocess.DEVNULL
+    subprocess.Popen([executable], **kwargs)  # type: ignore[arg-type]
+
+
+def wait_for_scripting(timeout: float = 120.0, interval: float = 2.0):
+    """Poll until Resolve answers, so a cold launch has time to settle."""
+    deadline = time.monotonic() + timeout
+    last_error: Exception | None = None
+    while True:
+        try:
+            return connect()
+        except ResolveUnavailable as exc:
+            last_error = exc
+        if time.monotonic() >= deadline:
+            raise ResolveUnavailable(
+                f"DaVinci Resolve did not become scriptable within {int(timeout)}s. "
+                "Enable Preferences > System > General > External scripting using = "
+                "Local, then restart Resolve."
+            ) from last_error
+        time.sleep(interval)
+
+
+def ensure_running(launch: bool = True, timeout: float = 120.0):
+    """Return a scriptable Resolve, starting the app when necessary."""
+    try:
+        return connect()
+    except ResolveUnavailable as exc:
+        if not launch:
+            raise
+        first_error: Exception = exc
+
+    executable = find_resolve_executable()
+    if not executable:
+        raise ResolveUnavailable(
+            "DaVinci Resolve is not running and SyncFlow could not find it. Install "
+            "Resolve, or set SYNCFLOW_RESOLVE to the Resolve executable."
+        ) from first_error
+
+    try:
+        _launch_resolve(executable)
+    except OSError as exc:
+        raise ResolveUnavailable(f"Could not start DaVinci Resolve ({executable}): {exc}") from exc
+
+    return wait_for_scripting(timeout=timeout)
+
+
+# --------------------------------------------------------------------------
+# defensive helpers around the external API
+# --------------------------------------------------------------------------
+
+def _call(obj, method: str, *args):
+    fn = getattr(obj, method, None)
+    if not callable(fn):
+        raise ResolveUnavailable(
+            f"Resolve's scripting API does not expose {method}(). Update Resolve or "
+            "enable external scripting, then try again."
+        )
+    return fn(*args)
+
+
+def _attempt(obj, method: str, *args) -> tuple[object | None, Exception | None]:
+    fn = getattr(obj, method, None)
+    if not callable(fn):
+        return None, ResolveUnavailable(f"Resolve's scripting API does not expose {method}().")
+    try:
+        return fn(*args), None
+    except Exception as exc:  # noqa: BLE001 - report the API's own message
+        return None, exc
+
+
+def _try(obj, method: str, *args):
+    value, _ = _attempt(obj, method, *args)
+    return value
+
+
+def _sanitize_project_name(name: str | None) -> str:
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", name or "").strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return cleaned[:100] or "SyncFlow"
+
+
+def _unique_project_name(project_manager, base: str) -> str:
+    existing: set[str] = set()
+    listed = _try(project_manager, "GetProjectListInCurrentFolder")
+    if listed:
+        existing = {str(entry) for entry in listed}
+    if base not in existing:
+        return base
+
+    stamp = datetime.now().strftime("%Y-%m-%d %H-%M")
+    candidate = f"{base} {stamp}"
+    suffix = 2
+    while candidate in existing:
+        candidate = f"{base} {stamp} ({suffix})"
+        suffix += 1
+    return candidate
+
+
+def _is_untitled(name: str | None) -> bool:
+    return not name or name.strip().lower().startswith("untitled")
+
+
+def _new_project(project_manager, base_name: str | None):
+    """Save/close whatever is open, then hand back a named, saved project."""
+    name = _unique_project_name(project_manager, _sanitize_project_name(base_name))
+
+    original = _try(project_manager, "GetCurrentProject")
+    original_name: str | None = None
+    if original is not None:
+        original_name = str(_try(original, "GetName") or "")
+        # Save first so the user's work is not lost. If this fails, let Resolve
+        # show its own prompt rather than aborting the handoff.
+        _try(project_manager, "SaveProject")
+
+        if not _is_untitled(original_name):
+            _attempt(project_manager, "CloseProject", original)
+            # Closing a project makes Resolve open a fresh "Untitled Project".
+            for _ in range(40):
+                current = _try(project_manager, "GetCurrentProject")
+                if current is None:
+                    break
+                if str(_try(current, "GetName") or "") != original_name:
+                    break
+                time.sleep(0.25)
+
+    current = _try(project_manager, "GetCurrentProject")
+    if current is not None:
+        current_name = str(_try(current, "GetName") or "")
+        if (
+            original_name
+            and not _is_untitled(original_name)
+            and current_name == original_name
+        ):
+            raise ResolveUnavailable(
+                "Resolve still has the previous project open. Save or close it in "
+                "Resolve, then click Send to Resolve again."
+            )
+
+        # Rename the empty project Resolve opened for us.
+        if _try(current, "SetName", name):
+            _try(project_manager, "SaveProject")
+            return current, name
+
+        _attempt(project_manager, "CloseProject", current)
+        time.sleep(0.5)
+
+    project, error = _attempt(project_manager, "CreateProject", name)
+    if project is None:
+        # Some builds only load an existing project by name.
+        project, _ = _attempt(project_manager, "LoadProject", name)
+    if project is None:
+        detail = f" ({error})" if error else ""
+        raise ResolveUnavailable(
+            f"Resolve could not create the project '{name}'{detail}. Wait for Resolve "
+            "to finish loading, close any dialogs, then try again."
+        )
+
+    _try(project_manager, "SaveProject")
+    return project, name
+
+
+# --------------------------------------------------------------------------
+# import
+# --------------------------------------------------------------------------
+
+def import_fcpxml(
+    fcpxml_path: str | Path,
+    name: str | None = None,
+    *,
+    project_name: str | None = None,
+    launch: bool = True,
+    timeout: float = 120.0,
+) -> str:
+    """Import an FCPXML as a timeline in a fresh, saved Resolve project.
+
+    Returns the imported timeline's name.
+    """
     path = Path(fcpxml_path).resolve()
     if not path.is_file():
         raise FileNotFoundError(str(path))
 
-    resolve = connect()
-    project_manager = resolve.GetProjectManager()
-    project = project_manager.GetCurrentProject()
-    if project is None:
-        raise ResolveUnavailable("No project is open in Resolve.")
+    resolve = ensure_running(launch=launch, timeout=timeout)
+    project_manager, error = _attempt(resolve, "GetProjectManager")
+    if project_manager is None:
+        detail = f" ({error})" if error else ""
+        raise ResolveUnavailable(
+            f"Resolve is running but its project manager is not ready{detail}. "
+            "Wait for Resolve to finish loading and try again."
+        )
+
+    project, _project_name = _new_project(project_manager, project_name or name or path.stem)
 
     options = {"timelineName": name} if name else {}
-    timeline = project_manager.ImportTimelineFromFile(str(path), options)
+    timeline, import_error = _attempt(
+        project_manager, "ImportTimelineFromFile", str(path), options
+    )
     if timeline is None:
         # Older builds expose the call on MediaPool instead.
-        media_pool = project.GetMediaPool()
-        timeline = media_pool.ImportTimelineFromFile(str(path), options) if hasattr(
-            media_pool, "ImportTimelineFromFile"
-        ) else None
+        media_pool = _try(project, "GetMediaPool")
+        if media_pool is not None:
+            timeline, second_error = _attempt(
+                media_pool, "ImportTimelineFromFile", str(path), options
+            )
+            if import_error is None:
+                import_error = second_error
 
     if timeline is None:
-        raise RuntimeError("Resolve refused the timeline import. Try File > Import > Timeline manually.")
+        detail = f" ({import_error})" if import_error else ""
+        raise RuntimeError(
+            f"Resolve refused the timeline import{detail}. Try File > Import > Timeline manually."
+        )
+
+    # Keep the freshly imported project on disk under its automatic name.
+    _try(project_manager, "SaveProject")
 
     try:
-        return timeline.GetName()
+        return str(_call(timeline, "GetName"))
     except Exception:
         return name or path.stem

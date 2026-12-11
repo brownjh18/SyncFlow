@@ -26,10 +26,12 @@ dev.ps1        one-shot launcher (installs what is missing, then runs the app)
 | Feature | How |
 |---|---|
 | Capture-time sorting | Reads `com.apple.quicktime.creationdate` / `creation_time` / EXIF-style dates; falls back to file mtime and marks it |
+| Clip selection | Tick the clips to include before building; excluded files stay on disk but never reach the timeline |
+| List or tiles | Switch the clip browser between a compact table and metadata cards; the choice is remembered |
 | Video + audio timelines | Video on V1, audio on A1, butt-joined or with real clock gaps |
 | Waveform sync | GCC-PHAT coarse pass at 1 kHz, verified against the real waveform at 8 kHz, per-pair confidence score |
 | Recorder reuse | One long recorder file can serve many camera clips |
-| Resolve handoff | FCPXML import through Resolve's scripting API, or generate the file for manual import |
+| Resolve handoff | Launches Resolve if needed, saves/closes the open project, creates a fresh named project, imports, then saves |
 | Premiere handoff | Same document as an `.xml` FCPXML, plus a CMX3600 EDL fallback |
 | Honest reporting | Per-clip confidence, sub-frame residuals, low-match warnings, clock-drift estimate |
 
@@ -70,14 +72,21 @@ probing works even without an ffmpeg binary.
 1. **Choose or drop a folder.** Every clip appears with its capture timestamp. A
    clip with no capture tag is marked `mtime` and highlighted, so you know the
    order came from the filesystem.
-2. **Pick a mode.** *Sort by time* lays video on V1 and audio on A1 - butt-joined,
+2. **Choose what goes in.** Untick any clip to leave it out of the build; use
+   *Select all* / *Select none* for the whole set. Switch between **List** and
+   **Tiles** with the toggle above the clips - tiles show duration, capture time,
+   resolution, and size at a glance. The layout is remembered between launches.
+3. **Pick a mode.** *Sort by time* lays video on V1 and audio on A1 - butt-joined,
    or with real clock gaps capped at a maximum. *Sync by waveform* pairs each
    camera with a recorder take.
-3. **Build timeline.** The Timeline tab shows the lanes and, in sync mode, a match
+4. **Build timeline.** The Timeline tab shows the lanes and, in sync mode, a match
    table with each pair's offset, a confidence bar, and the sub-frame residual.
-4. **Outputs.** Reveal the FCPXML/XML/EDL/JSON/CSV, open the output folder, or
-   push the timeline straight into a running Resolve. Files land in a
-   `_syncflow` folder inside the shoot folder.
+5. **Outputs.** Reveal the FCPXML/XML/EDL/JSON/CSV, open the output folder, or
+   click **Send to Resolve**. SyncFlow starts Resolve if it is closed, saves and
+   closes the project you have open, creates a new project named after the
+   timeline, imports the timeline, and saves that project. If the name is already
+   taken, a date/time suffix is added. Files land in a `_syncflow` folder inside
+   the shoot folder.
 
 The UI only orchestrates the CLI (`--json` summaries), so anything you can click
 you can also script.
@@ -102,12 +111,19 @@ syncflow build D:\shoot -o D:\shoot\_timeline --mode sort --layout absolute --ga
 # waveform sync: cameras aligned to the recorder
 syncflow build D:\shoot -o D:\shoot\_timeline --mode sync --max-offset 300
 
+# leave specific files out of the timeline
+syncflow build D:\shoot -o D:\shoot\_timeline --mode sync --exclude D:\shoot\cam\C0002.MP4
+
 # check one pair before committing
 syncflow sync D:\shoot\cam\C0001.MP4 D:\shoot\rec\TAKE01.WAV --drift
 
-# send the result to a running Resolve
-syncflow import-resolve D:\shoot\_timeline\timeline.fcpxml --name "Take 1"
+# launch Resolve if needed, create/save a named project, import the timeline
+syncflow import-resolve D:\shoot\_timeline\timeline.fcpxml --name "Take 1" --project "Take 1"
 ```
+
+`build` accepts repeated `--exclude PATH` arguments (the desktop app sends every
+unchecked clip this way). `import-resolve` accepts `--project` for the Resolve
+project name and `--no-launch` to fail instead of starting Resolve.
 
 `build` writes `timeline.json` (the portable model), `*.fcpxml`, `*.xml`
 (Premiere), `*.edl`, and `report.csv`. Add `--json` for a machine-readable
@@ -115,9 +131,12 @@ summary - that is what the desktop app consumes.
 
 ### Importing
 
-- **Resolve**: `File > Import > Timeline` and pick the `.fcpxml`, or run
-  `syncflow import-resolve`. External scripting must be enabled in
-  `Preferences > System > General`.
+- **Resolve**: click **Send to Resolve** in the Outputs tab, or run
+  `syncflow import-resolve`. SyncFlow starts Resolve when it is closed, saves and
+  closes the current project, creates a project named after the timeline, imports
+  the FCPXML, and saves it. If you prefer to do it by hand, `File > Import >
+  Timeline` still works - but external scripting must be enabled
+  (`Preferences > System > General`) for the automatic path.
 - **Premiere**: `File > Import` the `.xml`. If a version quirk bites, the `.edl`
   imports everywhere.
 
