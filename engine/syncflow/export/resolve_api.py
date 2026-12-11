@@ -234,11 +234,8 @@ def _is_untitled(name: str | None) -> bool:
     return not name or name.strip().lower().startswith("untitled")
 
 
-def _unique_timeline_name(project, base: str | None, fallback: str) -> str:
-    """Pick a timeline name the current project does not already contain."""
-    base_name = _sanitize_project_name(base or fallback)
-
-    existing: set[str] = set()
+def _timeline_names(project) -> list[str]:
+    names: list[str] = []
     count = _try(project, "GetTimelineCount")
     try:
         total = int(count or 0)
@@ -247,7 +244,14 @@ def _unique_timeline_name(project, base: str | None, fallback: str) -> str:
     for index in range(1, total + 1):
         timeline = _try(project, "GetTimelineByIndex", index)
         if timeline is not None:
-            existing.add(str(_try(timeline, "GetName") or ""))
+            names.append(str(_try(timeline, "GetName") or ""))
+    return names
+
+
+def _unique_timeline_name(project, base: str | None, fallback: str) -> str:
+    """Pick a timeline name the current project does not already contain."""
+    base_name = _sanitize_project_name(base or fallback)
+    existing = set(_timeline_names(project))
 
     if base_name not in existing:
         return base_name
@@ -348,44 +352,62 @@ def _import_timeline(project_manager, project, path: Path, base_name: str | None
     timeline_name = _unique_timeline_name(project, base_name, path.stem)
     options = {"timelineName": timeline_name}
     errors: list[str] = []
+    skip: set[str] = set()
 
     # Resolve 20/21 exposes this on MediaPool; some older scripting builds exposed
     # it on ProjectManager. Try both and surface the real failure.
-    targets: list[tuple[str, object]] = []
-    media_pool = _try(project, "GetMediaPool")
-    if media_pool is not None:
-        targets.append(("MediaPool", media_pool))
-    if project_manager is not None:
-        targets.append(("ProjectManager", project_manager))
+    def _targets() -> list[tuple[str, object]]:
+        found: list[tuple[str, object]] = []
+        pool = _try(project, "GetMediaPool")
+        if pool is not None:
+            found.append(("MediaPool", pool))
+        if project_manager is not None:
+            found.append(("ProjectManager", project_manager))
+        return found
 
-    for label, obj in targets:
-        timeline, err = _attempt(obj, "ImportTimelineFromFile", str(path), options)
-        if timeline is not None:
-            return str(_try(timeline, "GetName") or timeline_name)
-
-        if err is not None:
-            errors.append(f"{label}.ImportTimelineFromFile: {err}")
-        else:
-            # Resolve sometimes returns None while it is still settling; retry once.
-            time.sleep(0.4)
-            timeline, retry_err = _attempt(obj, "ImportTimelineFromFile", str(path), options)
+    before = _timeline_names(project)
+    for attempt in range(3):
+        for label, obj in _targets():
+            if label in skip:
+                continue
+            timeline, err = _attempt(obj, "ImportTimelineFromFile", str(path), options)
             if timeline is not None:
                 return str(_try(timeline, "GetName") or timeline_name)
-            if retry_err is not None:
-                errors.append(f"{label}.ImportTimelineFromFile retry: {retry_err}")
-            else:
-                errors.append(f"{label}.ImportTimelineFromFile returned no timeline")
+
+            if err is not None:
+                errors.append(f"{label}.ImportTimelineFromFile: {err}")
+                if "does not expose" in str(err):
+                    skip.add(label)
+                continue
+
+            # Resolve can return None while it is busy/modal/settling. Give it a
+            # moment, then re-check before burning another import attempt.
+            time.sleep(0.6)
+            after = _timeline_names(project)
+            new_names = [name for name in after if name not in before]
+            if new_names:
+                return new_names[-1]
+            errors.append(f"{label}.ImportTimelineFromFile returned no timeline (attempt {attempt + 1})")
+
+        if attempt < 2:
+            time.sleep(0.6)
 
     # Last resort: some builds accept the import without an options dict.
-    if media_pool is not None:
+    media_pool = _try(project, "GetMediaPool")
+    if media_pool is not None and "MediaPool" not in skip:
+        before = _timeline_names(project)
         timeline, err = _attempt(media_pool, "ImportTimelineFromFile", str(path))
         if timeline is not None:
             _try(timeline, "SetName", timeline_name)
             return str(_try(timeline, "GetName") or timeline_name)
-        if err is not None:
-            errors.append(f"MediaPool.ImportTimelineFromFile (no options): {err}")
-        else:
+        if err is None:
+            time.sleep(0.6)
+            new_names = [name for name in _timeline_names(project) if name not in before]
+            if new_names:
+                return new_names[-1]
             errors.append("MediaPool.ImportTimelineFromFile (no options) returned no timeline")
+        else:
+            errors.append(f"MediaPool.ImportTimelineFromFile (no options): {err}")
 
     detail = f" ({'; '.join(errors)})" if errors else ""
     raise RuntimeError(
