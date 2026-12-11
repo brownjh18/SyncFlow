@@ -409,9 +409,13 @@ def _import_timeline(project_manager, project, path: Path, base_name: str | None
         else:
             errors.append(f"MediaPool.ImportTimelineFromFile (no options): {err}")
 
+    project_name = str(_try(project, "GetName") or "")
     detail = f" ({'; '.join(errors)})" if errors else ""
     raise RuntimeError(
-        f"Resolve refused the timeline import{detail}. Try File > Import > Timeline manually."
+        "Resolve refused the timeline import"
+        f"{detail}. Project={project_name!r} File={str(path)!r}. "
+        "If Resolve is showing a dialog, close it and try again. "
+        "Otherwise use File > Import > Timeline manually."
     )
 
 
