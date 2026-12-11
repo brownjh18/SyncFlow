@@ -1,0 +1,189 @@
+# SyncFlow
+
+Sort camera and recorder media by the moment it was captured, then hand the result
+straight to **DaVinci Resolve** or **Premiere Pro** as a real timeline.
+
+Built for the case where a shoot is a pile of `C0001.MP4`, `MVI_0421.MOV`, and
+`TAKE01.WAV` and you just want them in order - and for the case where the camera's
+scratch audio needs to be matched to a proper recorder, frame-accurately.
+
+```
+engine/        Python: scanning, timestamp sorting, waveform sync, timeline export
+app/           Electron + React desktop shell
+tools/         test-media generator
+docs/          screenshots
+dev.ps1        one-shot launcher (installs what is missing, then runs the app)
+```
+
+## Screenshots
+
+| Dark | Light |
+|---|---|
+| ![SyncFlow dark theme](docs/screenshot-dark.png) | ![SyncFlow light theme](docs/screenshot-light.png) |
+
+## What it does
+
+| Feature | How |
+|---|---|
+| Capture-time sorting | Reads `com.apple.quicktime.creationdate` / `creation_time` / EXIF-style dates; falls back to file mtime and marks it |
+| Video + audio timelines | Video on V1, audio on A1, butt-joined or with real clock gaps |
+| Waveform sync | GCC-PHAT coarse pass at 1 kHz, verified against the real waveform at 8 kHz, per-pair confidence score |
+| Recorder reuse | One long recorder file can serve many camera clips |
+| Resolve handoff | FCPXML import through Resolve's scripting API, or generate the file for manual import |
+| Premiere handoff | Same document as an `.xml` FCPXML, plus a CMX3600 EDL fallback |
+| Honest reporting | Per-clip confidence, sub-frame residuals, low-match warnings, clock-drift estimate |
+
+Deliberately **not** in v1: CapCut (no scripting API or import format - it needs
+fragile draft-file injection).
+
+## Install
+
+The fast path:
+
+```powershell
+cd D:\Studies\SyncFlow
+.\dev.ps1
+```
+
+That creates `.venv`, installs the engine with `ffmpeg`, runs a health check, installs
+the app's npm dependencies, and launches the window.
+
+Manual equivalent:
+
+```powershell
+cd D:\Studies\SyncFlow
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,ffmpeg]"
+.\.venv\Scripts\python.exe -m syncflow doctor
+cd app
+npm install
+npm run start        # build the UI, then launch Electron
+npm run dev          # hot-reloading Vite + Electron
+```
+
+`ffmpeg` is resolved from `SYNCFLOW_FFMPEG`, a bundled binary, the
+`imageio-ffmpeg` wheel, or `PATH`. Metadata and audio decoding use PyAV, so
+probing works even without an ffmpeg binary.
+
+## The desktop app
+
+1. **Choose or drop a folder.** Every clip appears with its capture timestamp. A
+   clip with no capture tag is marked `mtime` and highlighted, so you know the
+   order came from the filesystem.
+2. **Pick a mode.** *Sort by time* lays video on V1 and audio on A1 - butt-joined,
+   or with real clock gaps capped at a maximum. *Sync by waveform* pairs each
+   camera with a recorder take.
+3. **Build timeline.** The Timeline tab shows the lanes and, in sync mode, a match
+   table with each pair's offset, a confidence bar, and the sub-frame residual.
+4. **Outputs.** Reveal the FCPXML/XML/EDL/JSON/CSV, open the output folder, or
+   push the timeline straight into a running Resolve. Files land in a
+   `_syncflow` folder inside the shoot folder.
+
+The UI only orchestrates the CLI (`--json` summaries), so anything you can click
+you can also script.
+
+### Themes
+
+SyncFlow ships with a light (white) and a dark (black) theme. The toggle lives in
+the top bar, the choice is stored in `localStorage`, and on first launch it
+follows your system appearance. The window chrome and the logo update with the
+theme, and the selection survives restarts.
+
+## Commands
+
+```powershell
+# what is in this folder, and when was it shot?
+syncflow scan D:\shoot
+
+# capture order -> timeline files
+syncflow build D:\shoot -o D:\shoot\_timeline --mode sort
+syncflow build D:\shoot -o D:\shoot\_timeline --mode sort --layout absolute --gap-cap 5
+
+# waveform sync: cameras aligned to the recorder
+syncflow build D:\shoot -o D:\shoot\_timeline --mode sync --max-offset 300
+
+# check one pair before committing
+syncflow sync D:\shoot\cam\C0001.MP4 D:\shoot\rec\TAKE01.WAV --drift
+
+# send the result to a running Resolve
+syncflow import-resolve D:\shoot\_timeline\timeline.fcpxml --name "Take 1"
+```
+
+`build` writes `timeline.json` (the portable model), `*.fcpxml`, `*.xml`
+(Premiere), `*.edl`, and `report.csv`. Add `--json` for a machine-readable
+summary - that is what the desktop app consumes.
+
+### Importing
+
+- **Resolve**: `File > Import > Timeline` and pick the `.fcpxml`, or run
+  `syncflow import-resolve`. External scripting must be enabled in
+  `Preferences > System > General`.
+- **Premiere**: `File > Import` the `.xml`. If a version quirk bites, the `.edl`
+  imports everywhere.
+
+## How the timestamp fallback works
+
+`creation_time` is normalized to UTC by the demuxer, so ordering is on absolute
+instants. When a file has no tag (many recorders, all re-encoded exports), the
+file mtime is used and the source is reported as `mtime` so you can see it in the
+clip list and override the order in the UI. Test files created by
+`tools/make_test_shoot.py` reproduce both cases.
+
+## How waveform sync works
+
+1. Decode both files to mono 8 kHz float PCM (ffmpeg, or PyAV as a fallback).
+2. Pick the loudest 20 s window of the camera clip - speech/music, not room tone.
+3. Coarse GCC-PHAT correlation at 1 kHz across the whole search range.
+4. Take the strongest few peaks, verify each with a true normalized correlation
+   at 8 kHz, and keep the best. This is what stops a repeated musical phrase from
+   producing a plausible but wrong offset.
+5. Offset `> 0` means the recorder started earlier, so its head is trimmed
+   (`source_in = offset`). The camera's own audio is disabled in the export
+   (`srcEnable="video"`) so you do not get two slightly out-of-phase tracks.
+
+Offsets are quantized to the timeline frame rate, so a residual of a few
+milliseconds is reported in `report.csv` and on the clip. `--drift` compares the
+offset at the head and tail of a take to estimate ppm clock drift between devices.
+
+## Known limits
+
+- Frame quantization: an NLE cannot place audio on a sub-frame boundary, so
+  residuals up to one frame remain (≈40 ms at 25p, 17 ms at 60p).
+- FCPXML import deserves a first-run check in *your* NLE version; the EDL is the
+  fallback that always works, and Resolve's API path avoids the importer entirely.
+- EDL is capped at 999 events by the format.
+- Variable-frame-rate phone footage is probed by average rate; sorting is
+  unaffected, but very long VFR clips can drift inside a single clip.
+- Mixed frame rates are exported with per-asset formats and left to the NLE's
+  conform behavior.
+
+## Development
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest          # 39 tests, no media required
+$env:PYTHONPATH="engine"
+.\.venv\Scripts\python.exe tools\make_test_shoot.py $env:TEMP\shoot
+.\.venv\Scripts\python.exe -m syncflow build $env:TEMP\shoot -o $env:TEMP\out --mode sync --max-offset 120
+```
+
+The desktop UI can be exercised headlessly to catch layout regressions:
+
+```powershell
+cd app
+$env:SYNCFLOW_START_FOLDER="$env:TEMP\shoot"
+$env:SYNCFLOW_SCREENSHOT="$env:TEMP\ui.png"
+$env:SYNCFLOW_SMOKE_FILE="$PWD\scripts\smoke-build.js"
+npx electron .
+```
+
+`SYNCFLOW_SMOKE_FILE` runs a snippet before the capture, so the smoke script can
+click through a real build.
+
+## Roadmap
+
+- [x] Engine: probe, timestamp sort, waveform sync, FCPXML/EDL export
+- [x] Electron shell: folder picker, clip list, timeline preview, one-click export
+- [x] SyncFlow branding, light/dark themes, app icon
+- [ ] Manual pairing overrides and per-clip timestamp editing
+- [ ] Waveform display with drag-to-nudge offsets
+- [ ] CapCut draft writer (best effort, version-pinned)

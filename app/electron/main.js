@@ -1,0 +1,274 @@
+"use strict";
+
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, nativeTheme } = require("electron");
+const { spawn } = require("node:child_process");
+const path = require("node:path");
+const fs = require("node:fs");
+
+// app/ lives inside SyncFlow/, next to engine/ and .venv/
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
+const ENGINE_DIR = path.join(REPO_ROOT, "engine");
+
+function findEngine() {
+  const candidates = [];
+  if (process.env.SYNCFLOW_PYTHON) candidates.push(process.env.SYNCFLOW_PYTHON);
+
+  if (app.isPackaged) {
+    candidates.push(path.join(process.resourcesPath, "engine", "syncflow.exe"));
+    candidates.push(path.join(process.resourcesPath, "python", "python.exe"));
+  }
+
+  candidates.push(path.join(REPO_ROOT, ".venv", "Scripts", "python.exe"));
+  candidates.push(path.join(REPO_ROOT, ".venv", "bin", "python"));
+  candidates.push(path.join(REPO_ROOT, ".venv", "bin", "python3"));
+
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const isStandalone = /syncflow(\.exe)?$/i.test(candidate);
+        return { command: candidate, prefix: isStandalone ? [] : ["-m", "syncflow"] };
+      }
+    } catch {
+      /* keep looking */
+    }
+  }
+  return { command: process.platform === "win32" ? "python" : "python3", prefix: ["-m", "syncflow"] };
+}
+
+function runEngine(args) {
+  const { command, prefix } = findEngine();
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(command, [...prefix, ...args], {
+        cwd: REPO_ROOT,
+        env: {
+          ...process.env,
+          PYTHONPATH: ENGINE_DIR,
+          PYTHONIOENCODING: "utf-8",
+          PYTHONUNBUFFERED: "1",
+        },
+        windowsHide: true,
+      });
+    } catch (error) {
+      resolve({ ok: false, code: -1, error: String(error), stdout: "", stderr: "" });
+      return;
+    }
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk.toString("utf8")));
+    child.stderr.on("data", (chunk) => (stderr += chunk.toString("utf8")));
+    child.on("error", (error) => {
+      resolve({
+        ok: false,
+        code: -1,
+        error: `Could not start the engine (${command}). Set SYNCFLOW_PYTHON to your Python path.\n${error}`,
+        stdout,
+        stderr,
+      });
+    });
+    child.on("close", (code) => {
+      const text = stdout.trim();
+      let data = null;
+      if (text.startsWith("{") || text.startsWith("[")) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = null;
+        }
+      }
+      resolve({ ok: code === 0, code, data, stdout, stderr });
+    });
+  });
+}
+
+function buildArgs(options) {
+  const args = ["build", options.dir, "--out", options.out, "--mode", options.mode, "--json"];
+
+  if (options.mode === "sort") {
+    args.push("--layout", options.layout);
+    if (options.layout === "absolute") args.push("--gap-cap", String(options.gapCap));
+  } else {
+    args.push("--max-offset", String(options.maxOffset));
+    args.push("--pair-window", String(options.pairWindow));
+    if (options.reuseAudio !== null && options.reuseAudio !== undefined) {
+      args.push(options.reuseAudio ? "--reuse-audio" : "--no-reuse-audio");
+    }
+    if (options.drift) args.push("--drift");
+  }
+
+  if (options.fps && options.fps !== "auto") args.push("--fps", options.fps);
+  if (Array.isArray(options.formats) && options.formats.length) {
+    args.push("--format", ...options.formats);
+  }
+  if (options.name) args.push("--name", options.name);
+  return args;
+}
+
+const THEME_BG = { dark: "#0b0f16", light: "#f4f7fb" };
+
+function findIcon() {
+  const candidates = [
+    path.join(__dirname, "..", "public", "icon.png"),
+    path.join(__dirname, "..", "dist", "icon.png"),
+    path.join(process.resourcesPath || "", "icon.png"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (candidate && fs.existsSync(candidate)) return candidate;
+    } catch {
+      /* keep looking */
+    }
+  }
+  return undefined;
+}
+
+let mainWindow = null;
+
+function createWindow() {
+  const dark = nativeTheme.shouldUseDarkColors;
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 1000,
+    minHeight: 680,
+    backgroundColor: dark ? THEME_BG.dark : THEME_BG.light,
+    show: false,
+    autoHideMenuBar: true,
+    title: "SyncFlow",
+    icon: findIcon(),
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  mainWindow.once("ready-to-show", () => mainWindow.show());
+
+  // Dev-only: capture the window to a PNG so the UI can be verified headlessly.
+  // SYNCFLOW_SMOKE_JS optionally runs a snippet (e.g. click the build button)
+  // before the capture.
+  const screenshotPath = process.env.SYNCFLOW_SCREENSHOT;
+  if (screenshotPath) {
+    mainWindow.webContents.once("did-finish-load", async () => {
+      try {
+        const initialWait = Number(process.env.SYNCFLOW_SCREENSHOT_WAIT || 4000);
+        await new Promise((resolve) => setTimeout(resolve, initialWait));
+        let smoke = process.env.SYNCFLOW_SMOKE_JS;
+        if (process.env.SYNCFLOW_SMOKE_FILE) {
+          smoke = fs.readFileSync(process.env.SYNCFLOW_SMOKE_FILE, "utf8");
+        }
+        if (smoke) {
+          await mainWindow.webContents.executeJavaScript(smoke);
+          await new Promise((resolve) => setTimeout(resolve, 12000));
+        }
+        const image = await mainWindow.webContents.capturePage();
+        fs.writeFileSync(screenshotPath, image.toPNG());
+      } catch (error) {
+        console.error("screenshot failed", error);
+      } finally {
+        app.quit();
+      }
+    });
+  }
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    mainWindow.loadURL(devUrl);
+  } else {
+    const startFolder = process.env.SYNCFLOW_START_FOLDER;
+    mainWindow.loadFile(
+      path.join(__dirname, "..", "dist", "index.html"),
+      startFolder ? { query: { folder: startFolder } } : undefined,
+    );
+  }
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+}
+
+app.setName("SyncFlow");
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  nativeTheme.themeSource = "system";
+  createWindow();
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
+
+// ---- IPC ----------------------------------------------------------------
+
+ipcMain.handle("dialog:folder", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Choose a media folder",
+    properties: ["openDirectory"],
+  });
+  return result.canceled ? null : result.filePaths[0];
+});
+
+ipcMain.handle("engine:scan", (_event, dir) => runEngine(["scan", dir, "--json"]));
+ipcMain.handle("engine:build", (_event, options) => runEngine(buildArgs(options)));
+ipcMain.handle("engine:sync", (_event, payload) =>
+  runEngine([
+    "sync",
+    payload.reference,
+    payload.target,
+    "--json",
+    "--max-offset",
+    String(payload.maxOffset ?? 300),
+  ]),
+);
+ipcMain.handle("engine:importResolve", (_event, payload) =>
+  runEngine([
+    "import-resolve",
+    payload.file,
+    ...(payload.name ? ["--name", payload.name] : []),
+  ]),
+);
+ipcMain.handle("engine:doctor", () => runEngine(["doctor"]));
+
+ipcMain.handle("path:kind", (_event, target) => {
+  try {
+    return fs.statSync(target).isDirectory() ? "directory" : "file";
+  } catch {
+    return "missing";
+  }
+});
+
+ipcMain.handle("shell:reveal", (_event, target) => {
+  shell.showItemInFolder(target);
+  return true;
+});
+ipcMain.handle("shell:openFolder", async (_event, target) => {
+  const error = await shell.openPath(target);
+  return error;
+});
+
+ipcMain.handle("app:setTheme", (_event, theme) => {
+  const mode = theme === "light" ? "light" : "dark";
+  nativeTheme.themeSource = mode;
+  if (mainWindow) mainWindow.setBackgroundColor(THEME_BG[mode]);
+  return true;
+});
+
+ipcMain.handle("app:info", () => {
+  const engine = findEngine();
+  return {
+    repoRoot: REPO_ROOT,
+    engineCommand: engine.command,
+    packaged: app.isPackaged,
+    platform: process.platform,
+  };
+});

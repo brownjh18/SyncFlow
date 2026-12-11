@@ -1,0 +1,562 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { DragEvent as ReactDragEvent } from "react";
+import { api, describeFailure, joinPath } from "./api";
+import type { AppInfo, BuildOptions, BuildPayload, MediaItem, Theme } from "./types";
+import { ClipTable } from "./components/ClipTable";
+import { TimelineBar } from "./components/TimelineBar";
+import { SyncPanel } from "./components/SyncPanel";
+import logoUrl from "./assets/syncflow-mark.png";
+import "./styles.css";
+
+type Tab = "clips" | "timeline" | "outputs";
+
+function initialTheme(): Theme {
+  const stored = document.documentElement.dataset.theme;
+  return stored === "light" ? "light" : "dark";
+}
+
+const FORMATS = [
+  { id: "fcpxml", label: "FCPXML", hint: "Resolve: File > Import > Timeline" },
+  { id: "premiere", label: "Premiere XML", hint: "Premiere: File > Import" },
+  { id: "edl", label: "EDL", hint: "Universal cut-list fallback" },
+];
+
+export default function App() {
+  const [folder, setFolder] = useState<string | null>(null);
+  const [items, setItems] = useState<MediaItem[] | null>(null);
+  const [result, setResult] = useState<BuildPayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"scan" | "build" | null>(null);
+  const [tab, setTab] = useState<Tab>("clips");
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [diagnostics, setDiagnostics] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+
+  const [mode, setMode] = useState<"sort" | "sync">("sort");
+  const [layout, setLayout] = useState<"sequential" | "absolute">("sequential");
+  const [gapCap, setGapCap] = useState(5);
+  const [maxOffset, setMaxOffset] = useState(300);
+  const [pairWindow, setPairWindow] = useState(3600);
+  const [reuseAudio, setReuseAudio] = useState<"auto" | "yes" | "no">("auto");
+  const [drift, setDrift] = useState(false);
+  const [fps, setFps] = useState("auto");
+  const [formats, setFormats] = useState<string[]>(["fcpxml", "premiere", "edl"]);
+  const [name, setName] = useState("");
+
+  useEffect(() => {
+    api.info().then(setInfo).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    try {
+      localStorage.setItem("syncflow-theme", theme);
+    } catch {
+      /* storage may be unavailable */
+    }
+    void api.setTheme(theme);
+  }, [theme]);
+
+  const outDir = folder ? joinPath(folder, "_syncflow") : null;
+
+  const scanFolder = useCallback(async (dir: string) => {
+    setBusy("scan");
+    setError(null);
+    setNotice(null);
+    setResult(null);
+    try {
+      const response = await api.scan(dir);
+      if (response.ok && response.data) {
+        setItems(response.data);
+        setTab("clips");
+      } else {
+        setItems([]);
+        setError(describeFailure(response));
+      }
+    } catch (err) {
+      setItems([]);
+      setError(String(err));
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  // Deep link support: index.html?folder=C:\shoot opens and scans that folder.
+  useEffect(() => {
+    const initial = new URLSearchParams(window.location.search).get("folder");
+    if (!initial) return;
+    setFolder(initial);
+    void scanFolder(initial);
+  }, [scanFolder]);
+
+  const chooseFolder = useCallback(async () => {
+    const dir = await api.pickFolder();
+    if (!dir) return;
+    setFolder(dir);
+    setName("");
+    await scanFolder(dir);
+  }, [scanFolder]);
+
+  const onDrop = useCallback(
+    async (event: ReactDragEvent) => {
+      event.preventDefault();
+      setDragging(false);
+      const file = event.dataTransfer.files?.[0];
+      if (!file) return;
+      const dropped = api.pathForFile(file);
+      if (!dropped) return;
+      const kind = await api.pathKind(dropped);
+      const dir =
+        kind === "directory" ? dropped : dropped.replace(/[\\/][^\\/]*$/, "");
+      if (!dir) return;
+      setFolder(dir);
+      setName("");
+      await scanFolder(dir);
+    },
+    [scanFolder],
+  );
+
+  const build = useCallback(async () => {
+    if (!folder || formats.length === 0) return;
+    const options: BuildOptions = {
+      dir: folder,
+      out: joinPath(folder, "_syncflow"),
+      mode,
+      layout,
+      gapCap,
+      maxOffset,
+      pairWindow,
+      reuseAudio: reuseAudio === "auto" ? null : reuseAudio === "yes",
+      drift,
+      fps,
+      formats,
+      name: name.trim(),
+    };
+    setBusy("build");
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await api.build(options);
+      if (response.ok && response.data) {
+        setResult(response.data);
+        setTab("timeline");
+      } else {
+        setError(describeFailure(response));
+      }
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(null);
+    }
+  }, [folder, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, fps, formats, name]);
+
+  const sendToResolve = useCallback(async () => {
+    const file = result?.files?.fcpxml;
+    if (!file) return;
+    setError(null);
+    const response = await api.importResolve({ file, name: result?.timeline.name });
+    if (response.ok) {
+      setNotice("Timeline sent to DaVinci Resolve.");
+    } else {
+      setError(describeFailure(response));
+    }
+  }, [result]);
+
+  const checkSetup = useCallback(async () => {
+    setDiagnostics("Checking engine...");
+    const response = await api.doctor();
+    setDiagnostics((response.stdout || response.stderr || "no output").trim());
+  }, []);
+
+  const summary = useMemo(() => {
+    const list = items ?? [];
+    const working = list.filter((item) => !item.error);
+    return {
+      total: list.length,
+      videos: working.filter((item) => item.kind === "video").length,
+      audios: working.filter((item) => item.kind === "audio").length,
+      mtime: working.filter((item) => item.timestamp_source === "mtime").length,
+      broken: list.filter((item) => item.error).length,
+    };
+  }, [items]);
+
+  const toggleFormat = (id: string) => {
+    setFormats((current) =>
+      current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
+    );
+  };
+
+  const canBuild = Boolean(folder) && formats.length > 0 && busy === null && (items?.length ?? 0) > 0;
+
+  return (
+    <div
+      className={`app${dragging ? " app-dragging" : ""}`}
+      onDragOver={(event) => {
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}
+    >
+      <aside className="sidebar">
+        <div className="brand">
+          <img className="brand-logo" src={logoUrl} alt="SyncFlow logo" />
+          <div>
+            <h1>SyncFlow</h1>
+            <p>timestamp sort + waveform sync</p>
+          </div>
+        </div>
+
+        <button className="folder-pick" onClick={chooseFolder} type="button">
+          <span className="folder-pick-label">Source folder</span>
+          <span className="folder-pick-value" title={folder ?? undefined}>
+            {folder ?? "Click to choose, or drop a folder here"}
+          </span>
+        </button>
+
+        <div className="group">
+          <span className="group-title">Mode</span>
+          <div className="segmented">
+            <button
+              type="button"
+              className={mode === "sort" ? "active" : ""}
+              onClick={() => setMode("sort")}
+            >
+              Sort by time
+            </button>
+            <button
+              type="button"
+              className={mode === "sync" ? "active" : ""}
+              onClick={() => setMode("sync")}
+            >
+              Sync by waveform
+            </button>
+          </div>
+          <p className="hint">
+            {mode === "sort"
+              ? "Lays video on V1 and audio on A1 in capture order."
+              : "Pairs each camera with a recorder take and aligns it by audio."}
+          </p>
+        </div>
+
+        {mode === "sort" ? (
+          <div className="group">
+            <span className="group-title">Layout</span>
+            <div className="segmented">
+              <button
+                type="button"
+                className={layout === "sequential" ? "active" : ""}
+                onClick={() => setLayout("sequential")}
+              >
+                Butt-join
+              </button>
+              <button
+                type="button"
+                className={layout === "absolute" ? "active" : ""}
+                onClick={() => setLayout("absolute")}
+              >
+                Keep gaps
+              </button>
+            </div>
+            {layout === "absolute" && (
+              <label className="field">
+                <span>Max gap (s)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={gapCap}
+                  onChange={(event) => setGapCap(Number(event.target.value))}
+                />
+              </label>
+            )}
+          </div>
+        ) : (
+          <div className="group">
+            <span className="group-title">Sync</span>
+            <label className="field">
+              <span>Search range (s)</span>
+              <input
+                type="number"
+                min={5}
+                step={10}
+                value={maxOffset}
+                onChange={(event) => setMaxOffset(Number(event.target.value))}
+              />
+            </label>
+            <label className="field">
+              <span>Pair window (s)</span>
+              <input
+                type="number"
+                min={0}
+                step={60}
+                value={pairWindow}
+                onChange={(event) => setPairWindow(Number(event.target.value))}
+              />
+            </label>
+            <label className="field">
+              <span>Reuse recorder</span>
+              <select
+                value={reuseAudio}
+                onChange={(event) => setReuseAudio(event.target.value as "auto" | "yes" | "no")}
+              >
+                <option value="auto">Auto</option>
+                <option value="yes">Yes - one take, many cameras</option>
+                <option value="no">No - one per clip</option>
+              </select>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={drift} onChange={(event) => setDrift(event.target.checked)} />
+              <span>Measure clock drift (slower)</span>
+            </label>
+          </div>
+        )}
+
+        <div className="group">
+          <span className="group-title">Timeline</span>
+          <label className="field">
+            <span>Frame rate</span>
+            <input
+              type="text"
+              value={fps}
+              onChange={(event) => setFps(event.target.value)}
+              placeholder="auto, 25, 29.97"
+            />
+          </label>
+          <label className="field">
+            <span>Name</span>
+            <input
+              type="text"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="from folder name"
+            />
+          </label>
+        </div>
+
+        <div className="group">
+          <span className="group-title">Outputs</span>
+          {FORMATS.map((format) => (
+            <label key={format.id} className="check check-format">
+              <input
+                type="checkbox"
+                checked={formats.includes(format.id)}
+                onChange={() => toggleFormat(format.id)}
+              />
+              <span>
+                {format.label}
+                <em>{format.hint}</em>
+              </span>
+            </label>
+          ))}
+        </div>
+
+        <button className="build" type="button" onClick={build} disabled={!canBuild}>
+          {busy === "build" ? "Building..." : "Build timeline"}
+        </button>
+        {outDir && <p className="hint mono out-dir" title={outDir}>{outDir}</p>}
+
+        <div className="sidebar-foot">
+          <button type="button" className="link" onClick={checkSetup}>
+            Check engine
+          </button>
+          {info && (
+            <span className="mono muted" title={info.engineCommand}>
+              {info.packaged ? "packaged" : "dev"} · {info.platform}
+            </span>
+          )}
+        </div>
+      </aside>
+
+      <main className="content">
+        <header className="topbar">
+          <div className="tabs">
+            {(["clips", "timeline", "outputs"] as Tab[]).map((entry) => (
+              <button
+                key={entry}
+                type="button"
+                className={tab === entry ? "active" : ""}
+                onClick={() => setTab(entry)}
+                disabled={entry !== "clips" && !result}
+              >
+                {entry === "clips" ? "Clips" : entry === "timeline" ? "Timeline" : "Outputs"}
+              </button>
+            ))}
+          </div>
+          <div className="topbar-right">
+            <div className="summary">
+              {items === null ? (
+                <span className="muted">No folder selected</span>
+              ) : (
+                <>
+                  <span>{summary.total} files</span>
+                  <span className="dot" />
+                  <span>{summary.videos} video</span>
+                  <span>{summary.audios} audio</span>
+                  {summary.mtime > 0 && <span className="warn-text">{summary.mtime} by mtime</span>}
+                  {summary.broken > 0 && <span className="warn-text">{summary.broken} unreadable</span>}
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              className="theme-toggle"
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+            >
+              {theme === "dark" ? (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+                </svg>
+              )}
+              <span>{theme === "dark" ? "Light" : "Dark"}</span>
+            </button>
+          </div>
+        </header>
+
+        {(error || notice) && (
+          <div className={`banner ${error ? "banner-error" : "banner-ok"}`}>
+            <div className="banner-text">
+              <strong>{error ? "Engine error" : "Done"}</strong>
+              <pre>{error ?? notice}</pre>
+            </div>
+            <button
+              type="button"
+              className="banner-close"
+              onClick={() => (error ? setError(null) : setNotice(null))}
+            >
+              x
+            </button>
+          </div>
+        )}
+
+        {busy === "scan" && <div className="working">Scanning and probing media...</div>}
+        {busy === "build" && (
+          <div className="working">
+            {mode === "sync" ? "Decoding audio and matching waveforms..." : "Building timeline..."}
+          </div>
+        )}
+
+        <div className="panes">
+          {tab === "clips" && items && <ClipTable items={items} />}
+          {tab === "clips" && !items && (
+            <div className="empty-state">
+              <h2>Pick a shoot folder</h2>
+              <p>
+                SyncFlow reads each clip's capture timestamp, sorts it, and writes a timeline your
+                editor can import. Nothing is moved, renamed, or re-encoded.
+              </p>
+            </div>
+          )}
+
+          {tab === "timeline" && result && (
+            <div className="stack">
+              <TimelineBar timeline={result.timeline} />
+              <SyncPanel timeline={result.timeline} />
+              {result.warnings.length > 0 && (
+                <div className="card warnings">
+                  <div className="card-head">
+                    <h2>Warnings</h2>
+                  </div>
+                  <ul>
+                    {result.warnings.map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "outputs" && result && (
+            <div className="stack">
+              <div className="card">
+                <div className="card-head">
+                  <h2>Files</h2>
+                  <button type="button" className="link" onClick={() => api.openFolder(outDir ?? "")}>
+                    Open folder
+                  </button>
+                </div>
+                <ul className="file-list">
+                  {Object.entries(result.files).map(([format, file]) => (
+                    <li key={format}>
+                      <span className={`pill pill-${format}`}>{format}</span>
+                      <span className="mono file-name" title={file}>
+                        {file}
+                      </span>
+                      <button type="button" className="link" onClick={() => api.reveal(file)}>
+                        Reveal
+                      </button>
+                    </li>
+                  ))}
+                  <li>
+                    <span className="pill">json</span>
+                    <span className="mono file-name" title={result.timeline_json}>
+                      {result.timeline_json}
+                    </span>
+                    <button type="button" className="link" onClick={() => api.reveal(result.timeline_json)}>
+                      Reveal
+                    </button>
+                  </li>
+                  <li>
+                    <span className="pill">csv</span>
+                    <span className="mono file-name" title={result.report}>
+                      {result.report}
+                    </span>
+                    <button type="button" className="link" onClick={() => api.reveal(result.report)}>
+                      Reveal
+                    </button>
+                  </li>
+                </ul>
+                <div className="actions">
+                  <button type="button" onClick={sendToResolve} disabled={!result.files.fcpxml}>
+                    Send to Resolve
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => api.reveal(result.files.fcpxml ?? result.report)}
+                  >
+                    Show FCPXML
+                  </button>
+                </div>
+              </div>
+
+              <details className="card">
+                <summary>Harness / engine details</summary>
+                {diagnostics ? (
+                  <pre className="diagnostics">{diagnostics}</pre>
+                ) : (
+                  <p className="hint">Run "Check engine" in the sidebar to see what the engine finds.</p>
+                )}
+                {info && (
+                  <ul className="file-list">
+                    <li>
+                      <span className="pill">root</span>
+                      <span className="mono file-name">{info.repoRoot}</span>
+                    </li>
+                    <li>
+                      <span className="pill">python</span>
+                      <span className="mono file-name">{info.engineCommand}</span>
+                    </li>
+                  </ul>
+                )}
+              </details>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {dragging && <div className="drop-veil">Drop a folder to scan</div>}
+    </div>
+  );
+}
