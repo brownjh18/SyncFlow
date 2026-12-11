@@ -119,7 +119,12 @@ export interface SyncFlowApi {
     target: string;
     maxOffset?: number;
   }): Promise<EngineResult<unknown>>;
-  importResolve(payload: { file: string; name?: string; project?: string }): Promise<EngineResult<unknown>>;
+  importResolve(payload: {
+    file: string;
+    name?: string;
+    project?: string;
+    sameProject?: boolean;
+  }): Promise<EngineResult<unknown>>;
   doctor(): Promise<EngineResult<unknown>>;
   reveal(target: string): Promise<boolean>;
   openFolder(target: string): Promise<string>;

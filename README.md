@@ -17,9 +17,9 @@ dev.ps1        one-shot launcher (installs what is missing, then runs the app)
 
 ## Screenshots
 
-| Dark | Light |
-|---|---|
-| ![SyncFlow dark theme](docs/screenshot-dark.png) | ![SyncFlow light theme](docs/screenshot-light.png) |
+| Dark | Light | Resolve handoff |
+|---|---|---|
+| ![SyncFlow dark theme](docs/screenshot-dark.png) | ![SyncFlow light theme](docs/screenshot-light.png) | ![Send to DaVinci Resolve sheet](docs/screenshot-resolve.png) |
 
 ## What it does
 
@@ -31,7 +31,8 @@ dev.ps1        one-shot launcher (installs what is missing, then runs the app)
 | Video + audio timelines | Video on V1, audio on A1, butt-joined or with real clock gaps |
 | Waveform sync | GCC-PHAT coarse pass at 1 kHz, verified against the real waveform at 8 kHz, per-pair confidence score |
 | Recorder reuse | One long recorder file can serve many camera clips |
-| Resolve handoff | Launches Resolve if needed, saves/closes the open project, creates a fresh named project, imports, then saves |
+| Resolve: new project | Launches Resolve if needed, saves/closes the open project, creates and saves a fresh named project, then imports |
+| Resolve: current project | Adds a new, uniquely named timeline to the project that is already open - existing timelines are untouched |
 | Premiere handoff | Same document as an `.xml` FCPXML, plus a CMX3600 EDL fallback |
 | Honest reporting | Per-clip confidence, sub-frame residuals, low-match warnings, clock-drift estimate |
 
@@ -82,21 +83,32 @@ probing works even without an ffmpeg binary.
 4. **Build timeline.** The Timeline tab shows the lanes and, in sync mode, a match
    table with each pair's offset, a confidence bar, and the sub-frame residual.
 5. **Outputs.** Reveal the FCPXML/XML/EDL/JSON/CSV, open the output folder, or
-   click **Send to Resolve**. SyncFlow starts Resolve if it is closed, saves and
-   closes the project you have open, creates a new project named after the
-   timeline, imports the timeline, and saves that project. If the name is already
-   taken, a date/time suffix is added. Files land in a `_syncflow` folder inside
-   the shoot folder.
+   click **Send to Resolve**. A sheet asks where the timeline should land:
+   - **New project** (default): SyncFlow starts Resolve if it is closed, saves and
+     closes the project you have open, creates a fresh project named after the
+     timeline, imports, and saves it. If the name is already taken, a date/time
+     suffix is added.
+   - **Current project**: leaves the open project alone and adds a new timeline to
+     it. Existing timelines are untouched; a duplicate timeline name gets a
+     date/time suffix.
+
+   Files land in a `_syncflow` folder inside the shoot folder.
 
 The UI only orchestrates the CLI (`--json` summaries), so anything you can click
 you can also script.
 
-### Themes
+### Themes and design
 
 SyncFlow ships with a light (white) and a dark (black) theme. The toggle lives in
 the top bar, the choice is stored in `localStorage`, and on first launch it
 follows your system appearance. The window chrome and the logo update with the
-theme, and the selection survives restarts.
+theme, and the choice survives restarts.
+
+The shell is a macOS-inspired **liquid glass** interface: floating translucent
+panes over a soft aurora background, backdrop blur and saturation on every card,
+specular top edges, rounded segmented controls, and system typography. Both
+themes keep the glass effect - the light theme uses white glass, the dark theme
+uses smoked glass - and panels lift slightly on hover.
 
 ## Commands
 
@@ -119,11 +131,15 @@ syncflow sync D:\shoot\cam\C0001.MP4 D:\shoot\rec\TAKE01.WAV --drift
 
 # launch Resolve if needed, create/save a named project, import the timeline
 syncflow import-resolve D:\shoot\_timeline\timeline.fcpxml --name "Take 1" --project "Take 1"
+
+# or keep the open project and add a new timeline to it
+syncflow import-resolve D:\shoot\_timeline\timeline.fcpxml --name "Take 2" --same-project
 ```
 
 `build` accepts repeated `--exclude PATH` arguments (the desktop app sends every
 unchecked clip this way). `import-resolve` accepts `--project` for the Resolve
-project name and `--no-launch` to fail instead of starting Resolve.
+project name, `--same-project` to add to the open project, and `--no-launch` to
+fail instead of starting Resolve.
 
 `build` writes `timeline.json` (the portable model), `*.fcpxml`, `*.xml`
 (Premiere), `*.edl`, and `report.csv`. Add `--json` for a machine-readable
@@ -131,11 +147,10 @@ summary - that is what the desktop app consumes.
 
 ### Importing
 
-- **Resolve**: click **Send to Resolve** in the Outputs tab, or run
-  `syncflow import-resolve`. SyncFlow starts Resolve when it is closed, saves and
-  closes the current project, creates a project named after the timeline, imports
-  the FCPXML, and saves it. If you prefer to do it by hand, `File > Import >
-  Timeline` still works - but external scripting must be enabled
+- **Resolve**: click **Send to Resolve** in the Outputs tab, pick *New project* or
+  *Current project*, and SyncFlow handles the rest. Both modes start Resolve when
+  it is closed and save afterwards. If you prefer to do it by hand, `File >
+  Import > Timeline` still works - but external scripting must be enabled
   (`Preferences > System > General`) for the automatic path.
 - **Premiere**: `File > Import` the `.xml`. If a version quirk bites, the `.edl`
   imports everywhere.
@@ -179,7 +194,7 @@ offset at the head and tail of a take to estimate ppm clock drift between device
 ## Development
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest          # 39 tests, no media required
+.\.venv\Scripts\python.exe -m pytest          # 44 tests, no media required
 $env:PYTHONPATH="engine"
 .\.venv\Scripts\python.exe tools\make_test_shoot.py $env:TEMP\shoot
 .\.venv\Scripts\python.exe -m syncflow build $env:TEMP\shoot -o $env:TEMP\out --mode sync --max-offset 120
@@ -203,6 +218,8 @@ click through a real build.
 - [x] Engine: probe, timestamp sort, waveform sync, FCPXML/EDL export
 - [x] Electron shell: folder picker, clip list, timeline preview, one-click export
 - [x] SyncFlow branding, light/dark themes, app icon
+- [x] Clip selection, list/tile browser, macOS liquid-glass design
+- [x] Resolve handoff: new project or add a timeline to the open project
 - [ ] Manual pairing overrides and per-clip timestamp editing
 - [ ] Waveform display with drag-to-nudge offsets
 - [ ] CapCut draft writer (best effort, version-pinned)

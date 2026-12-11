@@ -109,7 +109,7 @@ function buildArgs(options) {
   return args;
 }
 
-const THEME_BG = { dark: "#0b0f16", light: "#f4f7fb" };
+const THEME_BG = { dark: "#070a12", light: "#e9eefb" };
 
 function findIcon() {
   const candidates = [
@@ -239,6 +239,7 @@ ipcMain.handle("engine:importResolve", (_event, payload) =>
     payload.file,
     ...(payload.name ? ["--name", payload.name] : []),
     ...(payload.project ? ["--project", payload.project] : []),
+    ...(payload.sameProject ? ["--same-project"] : []),
   ]),
 );
 ipcMain.handle("engine:doctor", () => runEngine(["doctor"]));

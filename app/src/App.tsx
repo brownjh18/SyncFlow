@@ -45,6 +45,9 @@ export default function App() {
   const [view, setView] = useState<ClipView>(initialView);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [resolving, setResolving] = useState(false);
+  const [resolveOpen, setResolveOpen] = useState(false);
+  const [resolveMode, setResolveMode] = useState<"new" | "current">("new");
+  const [resolveName, setResolveName] = useState("");
 
   const [mode, setMode] = useState<"sort" | "sync">("sort");
   const [layout, setLayout] = useState<"sequential" | "absolute">("sequential");
@@ -80,7 +83,22 @@ export default function App() {
     }
   }, [view]);
 
+  useEffect(() => {
+    if (!resolveOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !resolving) setResolveOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [resolveOpen, resolving]);
+
   const outDir = folder ? joinPath(folder, "_syncflow") : null;
+
+  const folderLabel = useMemo(() => {
+    if (!folder) return "Click to choose, or drop a folder here";
+    const parts = folder.split(/[\\/]/).filter(Boolean);
+    return parts.length <= 2 ? folder : `…\\${parts.slice(-2).join("\\")}`;
+  }, [folder]);
 
   const scanFolder = useCallback(async (dir: string) => {
     setBusy("scan");
@@ -88,6 +106,7 @@ export default function App() {
     setNotice(null);
     setResult(null);
     setExcluded(new Set());
+    setResolveOpen(false);
     try {
       const response = await api.scan(dir);
       if (response.ok && response.data) {
@@ -175,20 +194,38 @@ export default function App() {
     }
   }, [folder, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, fps, formats, name, excluded]);
 
+  const openResolveSheet = useCallback(() => {
+    if (!result?.files?.fcpxml) return;
+    setResolveName(result.timeline.name || "SyncFlow");
+    setResolveMode("new");
+    setError(null);
+    setResolveOpen(true);
+  }, [result]);
+
   const sendToResolve = useCallback(async () => {
     const file = result?.files?.fcpxml;
     if (!file || resolving) return;
+    const name = resolveName.trim() || result?.timeline.name || "SyncFlow";
     setError(null);
-    setNotice("Starting DaVinci Resolve, creating a project, and importing the timeline...");
+    setNotice(
+      resolveMode === "new"
+        ? `Starting DaVinci Resolve and creating the project "${name}"...`
+        : `Adding a new timeline to the open DaVinci Resolve project...`,
+    );
     setResolving(true);
     try {
-      const response = await api.importResolve({
-        file,
-        name: result?.timeline.name,
-        project: result?.timeline.name,
-      });
+      const response = await api.importResolve(
+        resolveMode === "new"
+          ? { file, name, project: name }
+          : { file, name, sameProject: true },
+      );
       if (response.ok) {
-        setNotice(`Imported "${result?.timeline.name}" into a new DaVinci Resolve project.`);
+        setResolveOpen(false);
+        setNotice(
+          resolveMode === "new"
+            ? "Created a new DaVinci Resolve project and imported the timeline."
+            : "Added a new timeline to the open DaVinci Resolve project.",
+        );
       } else {
         setNotice(null);
         setError(describeFailure(response));
@@ -199,7 +236,7 @@ export default function App() {
     } finally {
       setResolving(false);
     }
-  }, [result, resolving]);
+  }, [result, resolving, resolveMode, resolveName]);
 
   const checkSetup = useCallback(async () => {
     setDiagnostics("Checking engine...");
@@ -280,9 +317,22 @@ export default function App() {
         </div>
 
         <button className="folder-pick" onClick={chooseFolder} type="button">
-          <span className="folder-pick-label">Source folder</span>
-          <span className="folder-pick-value" title={folder ?? undefined}>
-            {folder ?? "Click to choose, or drop a folder here"}
+          <span className="folder-icon" aria-hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3.8 7.5a2 2 0 0 1 2-2h3.4l2 2h7a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2Z" />
+              <path d="M3.8 10.2h16.4" />
+            </svg>
+          </span>
+          <span className="folder-copy">
+            <span className="folder-pick-label">Source folder</span>
+            <span className="folder-pick-value" title={folder ?? undefined}>
+              {folderLabel}
+            </span>
+          </span>
+          <span className="folder-chevron" aria-hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
           </span>
         </button>
 
@@ -631,7 +681,7 @@ export default function App() {
                 <div className="actions">
                   <button
                     type="button"
-                    onClick={sendToResolve}
+                    onClick={openResolveSheet}
                     disabled={!result.files.fcpxml || resolving}
                   >
                     {resolving ? "Sending to Resolve..." : "Send to Resolve"}
@@ -670,6 +720,127 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {resolveOpen && (
+        <div
+          className="sheet-backdrop"
+          onMouseDown={() => {
+            if (!resolving) setResolveOpen(false);
+          }}
+        >
+          <section
+            className="sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="resolve-sheet-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="sheet-close"
+              onClick={() => setResolveOpen(false)}
+              disabled={resolving}
+              aria-label="Close"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+
+            <header className="sheet-head">
+              <span className="sheet-icon" aria-hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="2.5" y="5" width="19" height="14" rx="3" />
+                  <path d="M2.5 9.5h19M8 5v14M16 5v14" />
+                </svg>
+              </span>
+              <div>
+                <h2 id="resolve-sheet-title">Send to DaVinci Resolve</h2>
+                <p>Choose where the sorted timeline should land.</p>
+              </div>
+            </header>
+
+            <div className="resolve-options" role="radiogroup" aria-label="Resolve destination">
+              <label className={`resolve-option${resolveMode === "new" ? " active" : ""}`}>
+                <input
+                  type="radio"
+                  name="resolve-mode"
+                  value="new"
+                  checked={resolveMode === "new"}
+                  onChange={() => setResolveMode("new")}
+                  disabled={resolving}
+                />
+                <span className="radio-dot" aria-hidden />
+                <span className="resolve-option-copy">
+                  <span className="resolve-option-title">New project</span>
+                  <span className="resolve-option-hint">
+                    Saves and closes the project that is open, then creates a fresh one.
+                  </span>
+                </span>
+                <span className="resolve-option-badge">Default</span>
+              </label>
+
+              <label className={`resolve-option${resolveMode === "current" ? " active" : ""}`}>
+                <input
+                  type="radio"
+                  name="resolve-mode"
+                  value="current"
+                  checked={resolveMode === "current"}
+                  onChange={() => setResolveMode("current")}
+                  disabled={resolving}
+                />
+                <span className="radio-dot" aria-hidden />
+                <span className="resolve-option-copy">
+                  <span className="resolve-option-title">Current project</span>
+                  <span className="resolve-option-hint">
+                    Adds a new timeline to the project that is already open.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            <label className="sheet-field">
+              <span>{resolveMode === "new" ? "Project name" : "Timeline name"}</span>
+              <input
+                type="text"
+                value={resolveName}
+                onChange={(event) => setResolveName(event.target.value)}
+                placeholder={result?.timeline.name || "SyncFlow"}
+                autoFocus
+                disabled={resolving}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && resolveName.trim()) void sendToResolve();
+                }}
+              />
+            </label>
+
+            <p className="sheet-note">
+              {resolveMode === "new"
+                ? "Resolve is launched if it is closed. A project that already uses this name gets a date/time suffix."
+                : "The open project keeps its existing timelines. If the timeline name is taken, a date/time suffix is added."}
+            </p>
+
+            <footer className="sheet-foot">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setResolveOpen(false)}
+                disabled={resolving}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={sendToResolve}
+                disabled={resolving || !resolveName.trim()}
+              >
+                {resolving ? "Sending..." : "Send to Resolve"}
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
 
       {dragging && <div className="drop-veil">Drop a folder to scan</div>}
     </div>

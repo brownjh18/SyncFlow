@@ -8,8 +8,10 @@ The handoff is deliberately opinionated, because leaving a half-open project
 behind is worse than being slow:
 
 * if Resolve is closed, launch it and wait for scripting to come up;
-* if a project is already open, save and close it;
-* create a fresh project named after the timeline, save it, then import.
+* by default, save and close the open project, create a fresh project named
+  after the timeline, save it, import, then save again;
+* with ``same_project``, leave the open project alone and add a new timeline to
+  it, giving the timeline a unique name.
 """
 
 from __future__ import annotations
@@ -190,16 +192,6 @@ def ensure_running(launch: bool = True, timeout: float = 120.0):
 # defensive helpers around the external API
 # --------------------------------------------------------------------------
 
-def _call(obj, method: str, *args):
-    fn = getattr(obj, method, None)
-    if not callable(fn):
-        raise ResolveUnavailable(
-            f"Resolve's scripting API does not expose {method}(). Update Resolve or "
-            "enable external scripting, then try again."
-        )
-    return fn(*args)
-
-
 def _attempt(obj, method: str, *args) -> tuple[object | None, Exception | None]:
     fn = getattr(obj, method, None)
     if not callable(fn):
@@ -240,6 +232,52 @@ def _unique_project_name(project_manager, base: str) -> str:
 
 def _is_untitled(name: str | None) -> bool:
     return not name or name.strip().lower().startswith("untitled")
+
+
+def _unique_timeline_name(project, base: str | None, fallback: str) -> str:
+    """Pick a timeline name the current project does not already contain."""
+    base_name = _sanitize_project_name(base or fallback)
+
+    existing: set[str] = set()
+    count = _try(project, "GetTimelineCount")
+    try:
+        total = int(count or 0)
+    except (TypeError, ValueError):
+        total = 0
+    for index in range(1, total + 1):
+        timeline = _try(project, "GetTimelineByIndex", index)
+        if timeline is not None:
+            existing.add(str(_try(timeline, "GetName") or ""))
+
+    if base_name not in existing:
+        return base_name
+
+    stamp = datetime.now().strftime("%Y-%m-%d %H-%M")
+    candidate = f"{base_name} {stamp}"
+    suffix = 2
+    while candidate in existing:
+        candidate = f"{base_name} {stamp} ({suffix})"
+        suffix += 1
+    return candidate
+
+
+def _current_project(project_manager, base_name: str | None):
+    """Return the open project without closing it.
+
+    Resolve always has *some* project open, sometimes the unnamed one it creates
+    on launch. Give that one a real name so saving it does not pop a dialog.
+    """
+    project = _try(project_manager, "GetCurrentProject")
+    if project is None:
+        return _new_project(project_manager, base_name)
+
+    name = str(_try(project, "GetName") or "")
+    if _is_untitled(name):
+        new_name = _unique_project_name(project_manager, _sanitize_project_name(base_name))
+        if _try(project, "SetName", new_name):
+            _try(project_manager, "SaveProject")
+            name = new_name
+    return project, name or "Untitled Project"
 
 
 def _new_project(project_manager, base_name: str | None):
@@ -305,34 +343,11 @@ def _new_project(project_manager, base_name: str | None):
 # import
 # --------------------------------------------------------------------------
 
-def import_fcpxml(
-    fcpxml_path: str | Path,
-    name: str | None = None,
-    *,
-    project_name: str | None = None,
-    launch: bool = True,
-    timeout: float = 120.0,
-) -> str:
-    """Import an FCPXML as a timeline in a fresh, saved Resolve project.
+def _import_timeline(project_manager, project, path: Path, base_name: str | None) -> str:
+    """Import the FCPXML into ``project`` under a unique timeline name."""
+    timeline_name = _unique_timeline_name(project, base_name, path.stem)
+    options = {"timelineName": timeline_name}
 
-    Returns the imported timeline's name.
-    """
-    path = Path(fcpxml_path).resolve()
-    if not path.is_file():
-        raise FileNotFoundError(str(path))
-
-    resolve = ensure_running(launch=launch, timeout=timeout)
-    project_manager, error = _attempt(resolve, "GetProjectManager")
-    if project_manager is None:
-        detail = f" ({error})" if error else ""
-        raise ResolveUnavailable(
-            f"Resolve is running but its project manager is not ready{detail}. "
-            "Wait for Resolve to finish loading and try again."
-        )
-
-    project, _project_name = _new_project(project_manager, project_name or name or path.stem)
-
-    options = {"timelineName": name} if name else {}
     timeline, import_error = _attempt(
         project_manager, "ImportTimelineFromFile", str(path), options
     )
@@ -352,10 +367,48 @@ def import_fcpxml(
             f"Resolve refused the timeline import{detail}. Try File > Import > Timeline manually."
         )
 
-    # Keep the freshly imported project on disk under its automatic name.
+    return str(_try(timeline, "GetName") or timeline_name)
+
+
+def import_fcpxml(
+    fcpxml_path: str | Path,
+    name: str | None = None,
+    *,
+    project_name: str | None = None,
+    same_project: bool = False,
+    launch: bool = True,
+    timeout: float = 120.0,
+) -> str:
+    """Import an FCPXML as a timeline in Resolve.
+
+    By default this creates and saves a fresh project. With ``same_project`` it
+    adds a new, uniquely named timeline to the project that is already open and
+    leaves that project's existing timelines untouched.
+
+    Returns the imported timeline's name.
+    """
+    path = Path(fcpxml_path).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(str(path))
+
+    resolve = ensure_running(launch=launch, timeout=timeout)
+    project_manager, error = _attempt(resolve, "GetProjectManager")
+    if project_manager is None:
+        detail = f" ({error})" if error else ""
+        raise ResolveUnavailable(
+            f"Resolve is running but its project manager is not ready{detail}. "
+            "Wait for Resolve to finish loading and try again."
+        )
+
+    base = project_name or name or path.stem
+    if same_project:
+        project, _project_name = _current_project(project_manager, base)
+    else:
+        project, _project_name = _new_project(project_manager, base)
+
+    timeline_name = _import_timeline(project_manager, project, path, name or path.stem)
+
+    # Keep the project on disk with the new timeline in it.
     _try(project_manager, "SaveProject")
 
-    try:
-        return str(_call(timeline, "GetName"))
-    except Exception:
-        return name or path.stem
+    return timeline_name

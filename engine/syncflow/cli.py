@@ -358,6 +358,7 @@ def cmd_import_resolve(args: argparse.Namespace) -> int:
             args.file,
             args.name,
             project_name=args.project,
+            same_project=args.same_project,
             launch=not args.no_launch,
         )
     except Exception as exc:  # noqa: BLE001
@@ -476,6 +477,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default=None, help="timeline name inside Resolve")
     p.add_argument("--project", default=None,
                    help="Resolve project name to create (default: timeline name)")
+    p.add_argument("--same-project", action="store_true",
+                   help="add a new timeline to the open project instead of creating one")
     p.add_argument("--no-launch", action="store_true",
                    help="do not start Resolve if it is closed")
     p.set_defaults(func=cmd_import_resolve)
