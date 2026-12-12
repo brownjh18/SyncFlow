@@ -2954,3 +2954,17 @@ button:hover:not(:disabled) {
   background: rgba(0,0,0,0.06);
   border-color: rgba(0,0,0,0.08);
 }
+
+/* sticky clips toolbar */
+.clips-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg);
+  padding: 10px 0;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+:root[data-theme="light"] .clips-toolbar {
+  background: #eef1f5;
+}

@@ -184,13 +184,15 @@ export default function App() {
     return parts.length <= 2 ? folder : `â€¦\\${parts.slice(-2).join("\\")}`;
   }, [folder]);
 
-  const scanFolder = useCallback(async (dir: string, onlyPaths?: string[] | null) => {
+  const scanFolder = useCallback(async (dir: string, onlyPaths?: string[] | null, merge = false) => {
     setBusy("scan");
     setProgress({ op: "scan", percent: 0, stage: "Starting scan..." });
     setError(null);
     setNotice(null);
-    setResult(null);
-    setExcluded(new Set());
+    if (!merge) {
+      setResult(null);
+      setExcluded(new Set());
+    }
     setResolveOpen(false);
     try {
       const response = await api.scan(dir);
@@ -199,17 +201,25 @@ export default function App() {
         const data = allowed
           ? response.data.filter((item) => allowed.has(item.path.toLowerCase()))
           : response.data;
-        setItems(data);
+        setItems((prev) => {
+          if (!merge || !prev) return data;
+          const seen = new Set(prev.map((i) => i.path.toLowerCase()));
+          const added = data.filter((i) => !seen.has(i.path.toLowerCase()));
+          if (added.length === 0) return prev;
+          return [...prev, ...added];
+        });
         setTab("clips");
         if (allowed && data.length === 0) {
           setNotice("No supported media files were found in the dropped selection.");
+        } else if (merge) {
+          setNotice((prevNotice) => prevNotice); // keep any skip notice
         }
       } else {
-        setItems([]);
+        if (!merge) setItems([]);
         setError(describeFailure(response));
       }
     } catch (err) {
-      setItems([]);
+      if (!merge) setItems([]);
       setError(String(err));
     } finally {
       setBusy(null);
@@ -257,9 +267,9 @@ export default function App() {
   const chooseFolder = useCallback(async () => {
     const dir = await api.pickFolder();
     if (!dir) return;
-    setFolder(dir);
+    setFolder((prev) => prev ?? dir);
     setName("");
-    await scanFolder(dir);
+    await scanFolder(dir, null, true);
   }, [scanFolder]);
 
   const addDroppedFiles = useCallback((fileList: FileList | null) => {
@@ -338,11 +348,11 @@ export default function App() {
     setDroppedPreviews(new Map());
     setName("");
 
-    // If a folder was dropped, scan that folder.
+    // If a folder was dropped, scan that folder and add its clips.
     if (droppedDirs.length > 0) {
       const dir = droppedDirs[0].path;
-      setFolder(dir);
-      await scanFolder(dir);
+      setFolder((prev) => prev ?? dir);
+      await scanFolder(dir, null, true);
       return;
     }
 
@@ -361,8 +371,8 @@ export default function App() {
 
     if (parents.length === 1) {
       const parent = parents[0];
-      setFolder(parent);
-      await scanFolder(parent, byParent.get(parent) ?? []);
+      setFolder((prev) => prev ?? parent);
+      await scanFolder(parent, byParent.get(parent) ?? [], true);
       return;
     }
 
@@ -383,8 +393,13 @@ export default function App() {
           merged.push(...response.data.filter((item) => allowed.has(item.path.toLowerCase())));
         }
       }
-      setFolder(parents[0]);
-      setItems(merged);
+      setFolder((prev) => prev ?? parents[0]);
+      setItems((prev) => {
+        const base = prev ?? [];
+        const seen = new Set(base.map((i) => i.path.toLowerCase()));
+        const added = merged.filter((i) => !seen.has(i.path.toLowerCase()));
+        return [...base, ...added];
+      });
       setTab("clips");
       if (merged.length === 0) setNotice("No supported media files were found in the dropped selection.");
     } catch (err) {

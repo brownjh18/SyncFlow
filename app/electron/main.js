@@ -91,10 +91,8 @@ function runEngine(args, opts = {}) {
       });
     });
     child.on("close", (code) => {
-      const m = stderrBuf.match(/^SYNCFLOW_PROGRESS\s+(\{.*\})\s*$/);
-      if (m) { try { emitProgress(JSON.parse(m[1])); } catch {} }
-      const m = stderrBuf.match(/^SYNCFLOW_PROGRESS\s+(\{.*\})\s*$/);
-      if (m) { try { emitProgress(JSON.parse(m[1])); } catch {} }
+      const last = stderrBuf.match(/^SYNCFLOW_PROGRESS\s+(\{.*\})\s*$/);
+      if (last) { try { emitProgress(JSON.parse(last[1])); } catch {} }
       const text = stdout.trim();
       let data = null;
       if (text.startsWith("{") || text.startsWith("[")) {
