@@ -60,7 +60,7 @@ export default function App() {
   const [projectPath, setProjectPath] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [droppedPaths, setDroppedPaths] = useState<string[]>([]);
+  const [droppedPaths, setDroppedPaths] = useState<{ path: string; kind: "file" | "directory" | "unknown" }[]>([]);
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
 
   const [mode, setMode] = useState<"sort" | "sync">("sort");
@@ -114,7 +114,7 @@ export default function App() {
   const outDir = folder ? joinPath(folder, "_syncflow") : null;
 
   const folderLabel = useMemo(() => {
-    if (!folder) return "Click to choose, or drop a folder here";
+    if (!folder) return "Import / drag and drop .......";
     const parts = folder.split(/[\\/]/).filter(Boolean);
     return parts.length <= 2 ? folder : `…\\${parts.slice(-2).join("\\")}`;
   }, [folder]);
@@ -198,10 +198,31 @@ export default function App() {
     if (paths.length === 0) return;
     setDroppedPaths((prev) => {
       const next = [...prev];
-      for (const p of paths) if (!next.includes(p)) next.push(p);
+      for (const p of paths) {
+        if (!next.some((x) => x.path === p)) next.push({ path: p, kind: "unknown" });
+      }
       return next;
     });
     setImportOpen(true);
+    // Resolve kinds asynchronously for nicer tiles.
+    void (async () => {
+      const resolved = await Promise.all(
+        paths.map(async (p) => {
+          try {
+            const k = await api.pathKind(p);
+            return { path: p, kind: (k === "directory" ? "directory" : "file") as "file" | "directory" };
+          } catch {
+            return { path: p, kind: "file" as const };
+          }
+        }),
+      );
+      setDroppedPaths((prev) =>
+        prev.map((item) => {
+          const r = resolved.find((x) => x.path === item.path);
+          return r ? { ...item, kind: r.kind } : item;
+        }),
+      );
+    })();
   }, []);
 
   const onDrop = useCallback(
@@ -217,12 +238,12 @@ export default function App() {
     if (droppedPaths.length === 0) return;
     // Prefer a dropped directory; otherwise use parent folder of first file.
     let dir: string | null = null;
-    for (const p of droppedPaths) {
-      const kind = await api.pathKind(p);
-      if (kind === "directory") { dir = p; break; }
+    for (const item of droppedPaths) {
+      const kind = item.kind !== "unknown" ? item.kind : await api.pathKind(item.path);
+      if (kind === "directory") { dir = item.path; break; }
     }
     if (!dir) {
-      const first = droppedPaths[0];
+      const first = droppedPaths[0].path;
       dir = first.replace(/[\\/][^\\/]*$/, "");
     }
     if (!dir) return;
@@ -462,7 +483,7 @@ export default function App() {
             </svg>
           </span>
           <span className="folder-copy">
-            <span className="folder-pick-label">Source folder</span>
+            <span className="folder-pick-label">Import</span>
             <span className="folder-pick-value" title={folder ?? undefined}>
               {folderLabel}
             </span>
@@ -756,7 +777,7 @@ export default function App() {
           )}
           {tab === "clips" && !items && (
             <div className="empty-state">
-              <h2>Pick a shoot folder</h2>
+              <h2>Import / drag and drop media</h2>
               <p>
                 SyncFlow reads each clip's capture timestamp, sorts it, and writes a timeline your
                 editor can import. Nothing is moved, renamed, or re-encoded.
@@ -1055,21 +1076,60 @@ export default function App() {
               </div>
             </header>
             <div
-              className="import-dropzone"
+              className={`import-dropzone ${droppedPaths.length > 0 ? "import-dropzone-has-items" : ""}`}
               onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onDrop={(e) => { e.preventDefault(); e.stopPropagation(); addDroppedFiles(e.dataTransfer.files); }}
             >
               {droppedPaths.length === 0 ? (
                 <p className="muted">Drop files or folders here</p>
               ) : (
-                <ul className="import-list">
-                  {droppedPaths.map((p) => (
-                    <li key={p}>
-                      <span className="mono file-name" title={p}>{p}</span>
-                      <button type="button" className="link" onClick={() => setDroppedPaths((prev) => prev.filter((x) => x !== p))}>Remove</button>
-                    </li>
-                  ))}
-                </ul>
+                <div className="import-grid clip-grid">
+                  {droppedPaths.map((item) => {
+                    const name = item.path.split(/[\\/]/).filter(Boolean).pop() ?? item.path;
+                    const ext = name.includes(".") ? name.split(".").pop()?.toLowerCase() ?? "" : "";
+                    const videoExt = new Set(["mp4","mov","mkv","avi","webm","m4v","mts","m2ts","mxf"]);
+                    const audioExt = new Set(["wav","mp3","aac","m4a","flac","ogg","aif","aiff"]);
+                    const mediaKind = item.kind === "directory" ? "folder" : videoExt.has(ext) ? "video" : audioExt.has(ext) ? "audio" : "file";
+                    return (
+                      <article key={item.path} className={`clip-tile clip-tile-${mediaKind === "folder" ? "audio" : mediaKind === "file" ? "video" : mediaKind} import-tile`}>
+                        <div className={`clip-tile-thumb ${mediaKind === "video" ? "clip-tile-thumb-video" : "clip-tile-thumb-audio"}`}>
+                          <span className="clip-tile-kind">{mediaKind}</span>
+                          {mediaKind === "folder" ? (
+                            <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                              <path d="M3.8 7.5a2 2 0 0 1 2-2h3.4l2 2h7a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2Z" />
+                              <path d="M3.8 10.2h16.4" />
+                            </svg>
+                          ) : mediaKind === "video" ? (
+                            <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                              <path d="M8 5v14l11-7z" />
+                            </svg>
+                          ) : mediaKind === "audio" ? (
+                            <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                              <path d="M4 9h2v6H4zM8 5h2v14H8zM12 8h2v8h-2zM16 4h2v16h-2zM20 10h2v4h-2z" />
+                            </svg>
+                          ) : (
+                            <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+                              <path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" />
+                            </svg>
+                          )}
+                          <button
+                            type="button"
+                            className="import-tile-remove"
+                            onClick={() => setDroppedPaths((prev) => prev.filter((x) => x.path !== item.path))}
+                            aria-label={`Remove ${name}`}
+                            title="Remove"
+                          >
+                            ×
+                          </button>
+                        </div>
+                        <div className="clip-tile-body">
+                          <span className="clip-tile-name" title={item.path}>{name}</span>
+                          <span className="clip-tile-line mono" title={item.path}>{item.path}</span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
               )}
             </div>
             <footer className="sheet-foot">

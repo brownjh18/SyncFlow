@@ -2756,3 +2756,48 @@ button:hover:not(:disabled) {
   background: rgba(255,255,255,0.04);
 }
 :root[data-theme="light"] .import-list li { background: rgba(0,0,0,0.04); }
+
+/* import popover tiles */
+.import-dropzone-has-items {
+  align-items: flex-start;
+  justify-content: stretch;
+  max-height: 52vh;
+  overflow: auto;
+}
+.import-grid {
+  width: 100%;
+}
+.import-tile {
+  min-width: 0;
+}
+.import-tile .clip-tile-thumb {
+  position: relative;
+}
+.import-tile-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(255,255,255,0.16) !important;
+  background: rgba(0,0,0,0.55) !important;
+  color: #fff !important;
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.import-tile-remove:hover {
+  background: rgba(220, 60, 60, 0.85) !important;
+  border-color: rgba(220, 60, 60, 0.9) !important;
+}
+.import-tile .clip-tile-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
