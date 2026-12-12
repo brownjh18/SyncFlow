@@ -242,6 +242,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             gap_cap=args.gap_cap,
             start=args.start,
             source_dir=str(Path(args.directory).resolve()),
+            camera_audio_track=args.camera_audio_track,
         )
     else:
         def report(pair, index: int, total: int) -> None:
@@ -274,6 +275,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             pairs, fps, name=name, start=args.start,
             source_dir=str(Path(args.directory).resolve()),
             drift=drift,
+            camera_audio_track=args.camera_audio_track,
         )
 
     json_path = out_dir / "timeline.json"
@@ -482,6 +484,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="let one recorder file serve several cameras (default: auto)")
     p.add_argument("--max-offset", type=float, default=300.0, help="sync search range in seconds")
     p.add_argument("--drift", action="store_true", help="estimate clock drift (slower)")
+    p.add_argument("--camera-audio-track", action="store_true",
+                   help="experimental: place camera audio on its own track (may be less compatible in some NLE imports)")
     p.add_argument("--format", nargs="+", default=None,
                    help=f"output formats: {', '.join(available_formats())}")
     p.add_argument("--exclude", nargs="+", default=None, metavar="PATH",

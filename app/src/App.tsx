@@ -56,6 +56,7 @@ export default function App() {
   const [pairWindow, setPairWindow] = useState(3600);
   const [reuseAudio, setReuseAudio] = useState<"auto" | "yes" | "no">("auto");
   const [drift, setDrift] = useState(false);
+  const [cameraAudioTrack, setCameraAudioTrack] = useState(false);
   const [fps, setFps] = useState("auto");
   const [formats, setFormats] = useState<string[]>(["fcpxml", "premiere", "edl"]);
   const [name, setName] = useState("");
@@ -171,6 +172,7 @@ export default function App() {
       pairWindow,
       reuseAudio: reuseAudio === "auto" ? null : reuseAudio === "yes",
       drift,
+      cameraAudioTrack,
       fps,
       formats,
       name: name.trim(),
@@ -192,7 +194,7 @@ export default function App() {
     } finally {
       setBusy(null);
     }
-  }, [folder, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, fps, formats, name, excluded]);
+  }, [folder, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, cameraAudioTrack, fps, formats, name, excluded]);
 
   const openResolveSheet = useCallback(() => {
     if (!result?.files?.fcpxml) return;
@@ -470,6 +472,14 @@ export default function App() {
               onChange={(event) => setName(event.target.value)}
               placeholder="from folder name"
             />
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={cameraAudioTrack}
+              onChange={(event) => setCameraAudioTrack(event.target.checked)}
+            />
+            <span>Camera audio on separate track (experimental)</span>
           </label>
         </div>
 

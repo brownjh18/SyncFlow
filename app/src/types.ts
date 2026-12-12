@@ -95,6 +95,7 @@ export interface BuildOptions {
   pairWindow: number;
   reuseAudio: boolean | null;
   drift: boolean;
+  cameraAudioTrack: boolean;
   fps: string;
   formats: string[];
   name: string;
