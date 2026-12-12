@@ -2873,3 +2873,52 @@ button:hover:not(:disabled) {
 }
 .import-grid .clip-tile-thumb { height: 84px !important; }
 .import-grid .clip-tile-body { padding: 7px !important; }
+
+/* timeline zoom + scroll */
+.timeline-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.timeline-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.timeline-zoom-btn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+  line-height: 1;
+}
+.timeline-zoom-label {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 6px;
+}
+.timeline-canvas {
+  min-width: 100%;
+}
+.ruler-row.track-row {
+  margin-bottom: 6px;
+  align-items: end;
+}
+.ruler-row .track-label-spacer {
+  min-height: 1px;
+}
+.track-lane-ruler.ruler {
+  position: relative;
+  height: 20px;
+  border: none !important;
+  background: transparent !important;
+  overflow: visible;
+}
+.ruler-row .track-lane-ruler {
+  border-radius: 0;
+}

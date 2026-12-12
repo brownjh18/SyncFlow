@@ -1,3 +1,4 @@
+﻿import { useState } from "react";
 import { formatDuration } from "../api";
 import type { Clip, Timeline, Track } from "../types";
 
@@ -31,12 +32,16 @@ function ClipBlock({ clip, fps, total }: { clip: Clip; fps: number; total: numbe
 function Ruler({ total, fps }: { total: number; fps: number }) {
   const marks = [0, 0.25, 0.5, 0.75, 1];
   return (
-    <div className="ruler">
-      {marks.map((mark) => (
-        <span key={mark} className="ruler-mark" style={{ left: `${mark * 100}%` }}>
-          {formatDuration((total / fps) * mark)}
-        </span>
-      ))}
+    <div className="ruler-row track-row">
+      <div className="track-label-spacer" />
+      <div className="ruler track-lane-ruler">
+        {marks.map((mark) => (
+          <span key={mark} className="ruler-mark" style={{ left: `${mark * 100}%` }}>
+            {formatDuration((total / fps) * mark)}
+          </span>
+        ))}
+      </div>
+      <div />
     </div>
   );
 }
@@ -61,7 +66,6 @@ function withEmbeddedAudioTracks(timeline: Timeline): Track[] {
   const hasAudioClips = tracks.some((t) => t.kind === "audio" && t.clips.length > 0);
   const videoTracks = tracks.filter((t) => t.kind === "video");
 
-  // If the model already includes explicit camera-audio tracks, don't synthesize.
   const explicitCamAudio = tracks.some(
     (t) => t.kind === "audio" && t.clips.some((c) => c.note === "camera audio" || c.src_enable === "audio"),
   );
@@ -88,9 +92,7 @@ function withEmbeddedAudioTracks(timeline: Timeline): Track[] {
   if (extra.length === 0) return tracks;
   const video = tracks.filter((t) => t.kind === "video");
   const audio = tracks.filter((t) => t.kind === "audio");
-  // Show camera-audio tracks near their video, then recorder/folder audio tracks.
   const mergedAudio = [...extra, ...audio].sort((a, b) => a.index - b.index || a.name.localeCompare(b.name));
-  // Re-label for clarity.
   mergedAudio.forEach((track, i) => {
     if (track.name.endsWith(" cam")) return;
     if (mergedAudio.length > 1) track.name = track.name.startsWith("A") ? track.name : `A${i + 1}`;
@@ -102,6 +104,11 @@ export function TimelineBar({ timeline }: { timeline: Timeline }) {
   const fps = timeline.fps || 25;
   const total = Math.max(timeline.duration_frames, 1);
   const tracks = withEmbeddedAudioTracks(timeline);
+  const [zoom, setZoom] = useState(1);
+
+  const zoomIn = () => setZoom((z) => Math.min(8, +(z * 1.25).toFixed(2)));
+  const zoomOut = () => setZoom((z) => Math.max(1, +(z / 1.25).toFixed(2)));
+  const zoomReset = () => setZoom(1);
 
   return (
     <div className="timeline">
@@ -113,14 +120,25 @@ export function TimelineBar({ timeline }: { timeline: Timeline }) {
             {formatDuration(timeline.duration_seconds)} · {timeline.duration_frames} frames
           </span>
         </div>
-        <span className={`pill pill-mode`}>{timeline.mode}</span>
+        <div className="timeline-header-right">
+          <div className="timeline-zoom">
+            <button type="button" className="btn-secondary timeline-zoom-btn" onClick={zoomOut} disabled={zoom <= 1} title="Zoom out">−</button>
+            <button type="button" className="btn-secondary timeline-zoom-btn timeline-zoom-label" onClick={zoomReset} title="Reset zoom">{Math.round(zoom * 100)}%</button>
+            <button type="button" className="btn-secondary timeline-zoom-btn" onClick={zoomIn} disabled={zoom >= 8} title="Zoom in">+</button>
+          </div>
+          <span className={`pill pill-mode`}>{timeline.mode}</span>
+        </div>
       </div>
 
       <div className="timeline-body">
-        <Ruler total={total} fps={fps} />
-        {tracks.map((track) => (
-          <TrackRow key={`${track.kind}${track.index}-${track.name}`} track={track} fps={fps} total={total} />
-        ))}
+        <div className="timeline-scroll">
+          <div className="timeline-canvas" style={{ width: `${zoom * 100}%` }}>
+            <Ruler total={total} fps={fps} />
+            {tracks.map((track) => (
+              <TrackRow key={`${track.kind}${track.index}-${track.name}`} track={track} fps={fps} total={total} />
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
