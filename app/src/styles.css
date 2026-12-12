@@ -1,4 +1,4 @@
-/* ==========================================================================
+﻿/* ==========================================================================
    SyncFlow - macOS inspired liquid glass
    ========================================================================== */
 
@@ -2090,6 +2090,5 @@ details.card[open] summary {
   color: var(--muted);
   transition: transform 0.15s ease;
 }
-.sidebar-group[open] > summary.group-title::before {
-  transform: rotate(90deg);
-}
+
+
