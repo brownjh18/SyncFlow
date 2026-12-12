@@ -2082,3 +2082,14 @@ details.card[open] summary {
 .sidebar-group > summary.group-title { cursor: pointer; list-style: none; display: block; }
 .sidebar-group > summary.group-title::-webkit-details-marker { display: none; }
 .sidebar-group > .group-body { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.sidebar-group > summary.group-title::before {
+  content: "?";
+  display: inline-block;
+  margin-right: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.sidebar-group[open] > summary.group-title::before {
+  transform: rotate(90deg);
+}
