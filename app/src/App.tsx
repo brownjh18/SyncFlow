@@ -1244,6 +1244,18 @@ export default function App() {
                 : "The open project keeps its existing timelines. If the timeline name is taken, a date/time suffix is added."}
             </p>
 
+            {resolving && (
+              <div className="progress-card sheet-progress">
+                <div className="progress-top">
+                  <span>{progress?.stage || "Exporting to DaVinci Resolve..."}</span>
+                  <span className="mono">{Math.round(progress?.percent ?? 0)}%</span>
+                </div>
+                <div className="progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress?.percent ?? 0)}>
+                  <div className="progress-fill" style={{ width: `${Math.max(0, Math.min(100, progress?.percent ?? 0))}%` }} />
+                </div>
+              </div>
+            )}
+
             <footer className="sheet-foot">
               <button
                 type="button"

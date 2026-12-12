@@ -2968,3 +2968,4 @@ button:hover:not(:disabled) {
 :root[data-theme="light"] .clips-toolbar {
   background: #eef1f5;
 }
+.sheet-progress { margin-top: 12px; }
