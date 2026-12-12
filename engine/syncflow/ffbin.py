@@ -43,4 +43,21 @@ def find_ffmpeg() -> str | None:
         found = shutil.which(name)
         if found:
             return found
+
+    # Common Windows install locations (CapCut, etc.)
+    if sys.platform == "win32":
+        local = Path(os.environ.get("LOCALAPPDATA", ""))
+        candidates = []
+        capcut = local / "CapCut" / "Apps"
+        if capcut.is_dir():
+            for p in sorted(capcut.glob("*/ffmpeg.exe"), reverse=True):
+                candidates.append(p)
+        candidates += [
+            local / "Microsoft" / "WinGet" / "Links" / "ffmpeg.exe",
+            Path("C:/ffmpeg/bin/ffmpeg.exe"),
+            Path("C:/Program Files/ffmpeg/bin/ffmpeg.exe"),
+        ]
+        for c in candidates:
+            if c.is_file():
+                return str(c)
     return None
