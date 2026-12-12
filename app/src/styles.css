@@ -2320,3 +2320,57 @@ details.card[open] summary {
   color: #fff !important;
   box-shadow: none !important;
 }
+
+/* layout balance overrides */
+.app {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  height: 100vh;
+}
+.app-body {
+  display: grid !important;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 0 !important;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.sidebar {
+  width: 320px;
+  min-width: 320px;
+  border-radius: 0 !important;
+  padding: 16px 14px 14px !important;
+  gap: 12px !important;
+  overflow-y: auto;
+}
+.content {
+  border-radius: 0 !important;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.topbar {
+  padding: 12px 18px !important;
+  min-height: 52px;
+}
+.panes {
+  padding: 16px 18px 18px !important;
+  gap: 14px !important;
+  overflow: auto;
+  flex: 1;
+}
+.stack {
+  gap: 14px !important;
+}
+.group {
+  padding: 12px !important;
+}
+.folder-pick {
+  padding: 12px !important;
+}
+.timeline, .card, .empty-state {
+  border-radius: 12px !important;
+}
