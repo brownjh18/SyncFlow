@@ -216,7 +216,12 @@ export default function App() {
         }
       } else {
         if (!merge) setItems([]);
-        setError(describeFailure(response));
+        const msg = describeFailure(response);
+        if (onlyPaths && onlyPaths.length > 0 && /no media found/i.test(msg)) {
+          setError("The dropped file(s) are not supported media files (or they are in an unsupported folder). Drop video/audio files to import them.");
+        } else {
+          setError(msg);
+        }
       }
     } catch (err) {
       if (!merge) setItems([]);
