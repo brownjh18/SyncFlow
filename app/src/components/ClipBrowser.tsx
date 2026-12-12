@@ -205,7 +205,7 @@ function usePreviews(items: MediaItem[], enabled: boolean): Map<string, PreviewS
   return previews;
 }
 
-function Waveform({ peaks }: { peaks: number[] }) {
+export function Waveform({ peaks }: { peaks: number[] }) {
   const width = Math.max(peaks.length, 1);
   const height = 56;
   const mid = height / 2;

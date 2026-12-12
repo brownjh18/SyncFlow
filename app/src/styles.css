@@ -2801,3 +2801,39 @@ button:hover:not(:disabled) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* smaller import tiles */
+.import-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
+  gap: 10px !important;
+}
+.import-grid .clip-tile-thumb {
+  height: 96px !important;
+}
+.import-grid .clip-tile-body {
+  padding: 8px 8px 9px !important;
+  gap: 3px !important;
+}
+.import-grid .clip-tile-name {
+  font-size: 11px !important;
+}
+.import-grid .clip-tile-line {
+  font-size: 9px !important;
+}
+.import-grid .clip-tile-kind {
+  font-size: 8px !important;
+  padding: 2px 6px !important;
+}
+.sidebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -2px 0 2px;
+}
+.sidebar-clear {
+  padding: 7px 12px !important;
+  font-size: 11px !important;
+}
+.sidebar-count {
+  font-size: 11px;
+}

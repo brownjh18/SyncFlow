@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { api, describeFailure, joinPath } from "./api";
-import type { AppInfo, BuildOptions, BuildPayload, MediaItem, Theme } from "./types";
-import { ClipBrowser } from "./components/ClipBrowser";
+import type { AppInfo, BuildOptions, BuildPayload, MediaItem, PreviewData, Theme } from "./types";
+import { ClipBrowser, Waveform } from "./components/ClipBrowser";
 import type { ClipView } from "./components/ClipBrowser";
 import { TimelineBar } from "./components/TimelineBar";
 import { SyncPanel } from "./components/SyncPanel";
@@ -61,6 +61,9 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [droppedPaths, setDroppedPaths] = useState<{ path: string; kind: "file" | "directory" | "unknown" }[]>([]);
+  const [droppedPreviews, setDroppedPreviews] = useState<Map<string, { status: "loading" | "ready" | "error"; data?: PreviewData }>>(new Map());
+  const droppedPreviewsRef = useRef(droppedPreviews);
+  droppedPreviewsRef.current = droppedPreviews;
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
 
   const [mode, setMode] = useState<"sort" | "sync">("sort");
@@ -112,6 +115,54 @@ export default function App() {
   }, [resolveOpen, resolving]);
 
   const outDir = folder ? joinPath(folder, "_syncflow") : null;
+
+  const droppedPathsKey = useMemo(
+    () => droppedPaths.map((d) => `${d.kind}:${d.path}`).join("\n"),
+    [droppedPaths],
+  );
+
+  useEffect(() => {
+    if (!importOpen) return;
+    let cancelled = false;
+    const wanted = droppedPaths.filter((d) => d.kind !== "directory");
+    const queue = wanted.filter((d) => !droppedPreviewsRef.current.has(d.path));
+    if (queue.length === 0) return;
+    setDroppedPreviews((prev) => {
+      const next = new Map(prev);
+      let changed = false;
+      for (const item of queue) {
+        if (!next.has(item.path)) {
+          next.set(item.path, { status: "loading" });
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    void (async () => {
+      for (const item of queue) {
+        if (cancelled) return;
+        try {
+          const res = await api.preview(item.path);
+          if (cancelled) return;
+          setDroppedPreviews((prev) => {
+            const next = new Map(prev);
+            next.set(item.path, res.ok && res.data ? { status: "ready", data: res.data } : { status: "error" });
+            return next;
+          });
+        } catch {
+          if (cancelled) return;
+          setDroppedPreviews((prev) => {
+            const next = new Map(prev);
+            next.set(item.path, { status: "error" });
+            return next;
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [importOpen, droppedPathsKey, droppedPaths]);
 
   const folderLabel = useMemo(() => {
     if (!folder) return "Import / drag and drop .......";
@@ -253,6 +304,22 @@ export default function App() {
     setName("");
     await scanFolder(dir);
   }, [droppedPaths, scanFolder]);
+
+  const clearImported = useCallback(() => {
+    setFolder(null);
+    setItems(null);
+    setExcluded(new Set());
+    setResult(null);
+    setError(null);
+    setNotice(null);
+    setProjectPath(null);
+    setName("");
+    setResolveOpen(false);
+    setImportOpen(false);
+    setDroppedPaths([]);
+    setDroppedPreviews(new Map());
+    setTab("clips");
+  }, []);
 
   const build = useCallback(async () => {
     if (!folder || formats.length === 0) return;
@@ -494,6 +561,21 @@ export default function App() {
             </svg>
           </span>
         </button>
+
+        <div className="sidebar-actions">
+          <button
+            type="button"
+            className="btn-secondary sidebar-clear"
+            onClick={clearImported}
+            disabled={!folder && !items?.length && droppedPaths.length === 0}
+            title="Clear imported files and reset"
+          >
+            Clear
+          </button>
+          {items && (
+            <span className="muted sidebar-count">{items.length} file{items.length === 1 ? "" : "s"}</span>
+          )}
+        </div>
 
         <div className="group">
           <span className="group-title">Mode</span>
@@ -1087,31 +1169,47 @@ export default function App() {
                   {droppedPaths.map((item) => {
                     const name = item.path.split(/[\\/]/).filter(Boolean).pop() ?? item.path;
                     const ext = name.includes(".") ? name.split(".").pop()?.toLowerCase() ?? "" : "";
-                    const videoExt = new Set(["mp4","mov","mkv","avi","webm","m4v","mts","m2ts","mxf"]);
-                    const audioExt = new Set(["wav","mp3","aac","m4a","flac","ogg","aif","aiff"]);
+                    const videoExt = new Set(["mp4","mov","mkv","avi","webm","m4v","mts","m2ts","mxf","mpg","mpeg","3gp"]);
+                    const audioExt = new Set(["wav","mp3","aac","m4a","flac","ogg","aif","aiff","wma"]);
                     const mediaKind = item.kind === "directory" ? "folder" : videoExt.has(ext) ? "video" : audioExt.has(ext) ? "audio" : "file";
+                    const preview = droppedPreviews.get(item.path);
+                    const thumb = preview?.data?.thumbnail;
+                    const waveform = preview?.data?.waveform && preview.data.waveform.length > 0 ? preview.data.waveform : null;
                     return (
-                      <article key={item.path} className={`clip-tile clip-tile-${mediaKind === "folder" ? "audio" : mediaKind === "file" ? "video" : mediaKind} import-tile`}>
+                      <article key={item.path} className={`clip-tile clip-tile-${mediaKind === "video" ? "video" : "audio"} import-tile`}>
                         <div className={`clip-tile-thumb ${mediaKind === "video" ? "clip-tile-thumb-video" : "clip-tile-thumb-audio"}`}>
                           <span className="clip-tile-kind">{mediaKind}</span>
+
                           {mediaKind === "folder" ? (
                             <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                               <path d="M3.8 7.5a2 2 0 0 1 2-2h3.4l2 2h7a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2Z" />
                               <path d="M3.8 10.2h16.4" />
                             </svg>
+                          ) : mediaKind === "video" && thumb ? (
+                            <>
+                              <img className="clip-tile-image" src={thumb} alt="" loading="lazy" />
+                              {waveform && (
+                                <div className="clip-tile-video-wave">
+                                  <Waveform peaks={waveform} />
+                                </div>
+                              )}
+                            </>
                           ) : mediaKind === "video" ? (
                             <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                               <path d="M8 5v14l11-7z" />
                             </svg>
-                          ) : mediaKind === "audio" ? (
+                          ) : waveform ? (
+                            <Waveform peaks={waveform} />
+                          ) : (
                             <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                               <path d="M4 9h2v6H4zM8 5h2v14H8zM12 8h2v8h-2zM16 4h2v16h-2zM20 10h2v4h-2z" />
                             </svg>
-                          ) : (
-                            <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
-                              <path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" />
-                            </svg>
                           )}
+
+                          {preview?.status === "loading" && !thumb && !waveform && mediaKind !== "folder" && (
+                            <span className="clip-tile-loading" aria-hidden />
+                          )}
+
                           <button
                             type="button"
                             className="import-tile-remove"
@@ -1124,7 +1222,7 @@ export default function App() {
                         </div>
                         <div className="clip-tile-body">
                           <span className="clip-tile-name" title={item.path}>{name}</span>
-                          <span className="clip-tile-line mono" title={item.path}>{item.path}</span>
+                          <span className="clip-tile-line mono" title={item.path}>{mediaKind}</span>
                         </div>
                       </article>
                     );
@@ -1133,7 +1231,7 @@ export default function App() {
               )}
             </div>
             <footer className="sheet-foot">
-              <button type="button" className="btn-secondary" onClick={() => { setDroppedPaths([]); setImportOpen(false); }}>Cancel</button>
+              <button type="button" className="btn-secondary" onClick={() => { setDroppedPaths([]); setDroppedPreviews(new Map()); setImportOpen(false); }}>Cancel</button>
               <button type="button" className="btn-primary" onClick={() => void importDropped()} disabled={droppedPaths.length === 0}>Import</button>
             </footer>
           </section>
