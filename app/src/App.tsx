@@ -290,6 +290,23 @@ export default function App() {
     [items],
   );
 
+  const setClipsByKind = useCallback(
+    (kind: "video" | "audio", include: boolean) => {
+      const paths = (items ?? [])
+        .filter((item) => !item.error && item.kind === kind)
+        .map((item) => item.path);
+      setExcluded((current) => {
+        const next = new Set(current);
+        for (const path of paths) {
+          if (include) next.delete(path);
+          else next.add(path);
+        }
+        return next;
+      });
+    },
+    [items],
+  );
+
   const canBuild =
     Boolean(folder) &&
     formats.length > 0 &&
@@ -596,6 +613,12 @@ export default function App() {
                 </button>
                 <button type="button" className="link" onClick={() => setAllClips(false)}>
                   Select none
+                </button>
+                <button type="button" className="link" onClick={() => setClipsByKind("video", true)}>
+                  Select video
+                </button>
+                <button type="button" className="link" onClick={() => setClipsByKind("audio", true)}>
+                  Select audio
                 </button>
               </div>
             </div>
