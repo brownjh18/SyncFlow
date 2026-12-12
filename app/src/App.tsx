@@ -172,7 +172,7 @@ export default function App() {
     return parts.length <= 2 ? folder : `â€¦\\${parts.slice(-2).join("\\")}`;
   }, [folder]);
 
-  const scanFolder = useCallback(async (dir: string) => {
+  const scanFolder = useCallback(async (dir: string, onlyPaths?: string[] | null) => {
     setBusy("scan");
     setError(null);
     setNotice(null);
@@ -182,8 +182,15 @@ export default function App() {
     try {
       const response = await api.scan(dir);
       if (response.ok && response.data) {
-        setItems(response.data);
+        const allowed = onlyPaths && onlyPaths.length > 0 ? new Set(onlyPaths.map((p) => p.toLowerCase())) : null;
+        const data = allowed
+          ? response.data.filter((item) => allowed.has(item.path.toLowerCase()))
+          : response.data;
+        setItems(data);
         setTab("clips");
+        if (allowed && data.length === 0) {
+          setNotice("No supported media files were found in the dropped selection.");
+        }
       } else {
         setItems([]);
         setError(describeFailure(response));
@@ -301,22 +308,76 @@ export default function App() {
 
   const importDropped = useCallback(async () => {
     if (droppedPaths.length === 0) return;
-    // Prefer a dropped directory; otherwise use parent folder of first file.
-    let dir: string | null = null;
+
+    // Resolve kinds.
+    const resolved: { path: string; kind: "file" | "directory" }[] = [];
     for (const item of droppedPaths) {
       const kind = item.kind !== "unknown" ? item.kind : await api.pathKind(item.path);
-      if (kind === "directory") { dir = item.path; break; }
+      resolved.push({ path: item.path, kind: kind === "directory" ? "directory" : "file" });
     }
-    if (!dir) {
-      const first = droppedPaths[0].path;
-      dir = first.replace(/[\\/][^\\/]*$/, "");
-    }
-    if (!dir) return;
+
+    const droppedDirs = resolved.filter((r) => r.kind === "directory");
+    const droppedFiles = resolved.filter((r) => r.kind === "file");
+
     setImportOpen(false);
     setDroppedPaths([]);
-    setFolder(dir);
+    setDroppedPreviews(new Map());
     setName("");
-    await scanFolder(dir);
+
+    // If a folder was dropped, scan that folder.
+    if (droppedDirs.length > 0) {
+      const dir = droppedDirs[0].path;
+      setFolder(dir);
+      await scanFolder(dir);
+      return;
+    }
+
+    // Files only: scan their parent folder(s) but import only the dropped files.
+    if (droppedFiles.length === 0) return;
+    const byParent = new Map<string, string[]>();
+    for (const f of droppedFiles) {
+      const parent = f.path.replace(/[\\/][^\\/]*$/, "");
+      if (!parent) continue;
+      const arr = byParent.get(parent) ?? [];
+      arr.push(f.path);
+      byParent.set(parent, arr);
+    }
+    const parents = Array.from(byParent.keys());
+    if (parents.length === 0) return;
+
+    if (parents.length === 1) {
+      const parent = parents[0];
+      setFolder(parent);
+      await scanFolder(parent, byParent.get(parent) ?? []);
+      return;
+    }
+
+    // Multiple parent folders: scan each and merge.
+    setBusy("scan");
+    setError(null);
+    setNotice(null);
+    setResult(null);
+    setExcluded(new Set());
+    setResolveOpen(false);
+    try {
+      const merged: MediaItem[] = [];
+      for (const parent of parents) {
+        const response = await api.scan(parent);
+        if (response.ok && response.data) {
+          const allowed = new Set((byParent.get(parent) ?? []).map((p) => p.toLowerCase()));
+          merged.push(...response.data.filter((item) => allowed.has(item.path.toLowerCase())));
+        }
+      }
+      setFolder(parents[0]);
+      setItems(merged);
+      setTab("clips");
+      if (merged.length === 0) setNotice("No supported media files were found in the dropped selection.");
+    } catch (err) {
+      setItems([]);
+      setError(String(err));
+    } finally {
+      setBusy(null);
+    }
   }, [droppedPaths, scanFolder]);
 
   const clearImported = useCallback(() => {
