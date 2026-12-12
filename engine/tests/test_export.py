@@ -96,11 +96,14 @@ def test_fcpxml_sync_lanes_and_offsets():
     tl = build_synced([Pair(video=video, audio=audio, sync=sync, group="g001")], Fraction(25))
     root = ET.fromstring(fcpxml.build(tl))
     spine = root.find("library/event/project/sequence/spine")
-    audio_clip = root.find("library/event/project/sequence/spine/asset-clip[@lane='-1']")
-    assert audio_clip is not None
-    assert audio_clip.get("start") == "3602s"  # 1-hour origin + 2 s trimmed off the recorder head
+    cam_audio = root.find("library/event/project/sequence/spine/asset-clip[@lane='-1']")
+    rec_audio = root.find("library/event/project/sequence/spine/asset-clip[@lane='-2']")
+    assert cam_audio is not None
+    assert cam_audio.get("srcEnable") == "audio"
+    assert rec_audio is not None
+    assert rec_audio.get("start") == "3602s"  # 1-hour origin + 2 s trimmed off the recorder head
     video_clip = [c for c in spine.findall("asset-clip") if c.get("lane") is None][0]
-    assert video_clip.get("srcEnable") == "video"  # scratch audio is dropped
+    assert video_clip.get("srcEnable") == "video"  # camera audio is on its own track
 
 
 def test_edl_structure():

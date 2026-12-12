@@ -435,7 +435,8 @@ def build_synced(
     timeline = _empty_timeline(name, fps, width, height, "sync", source_dir)
 
     v_track = _ensure_track(timeline, "video", 1)
-    a_track = _ensure_track(timeline, "audio", 1)
+    cam_a_track = _ensure_track(timeline, "audio", 1)
+    rec_a_track = _ensure_track(timeline, "audio", 2)
 
     cursor = _frames(start, fps)
     for pair in pairs:
@@ -453,16 +454,29 @@ def build_synced(
             else:
                 v_src = max(0, -lag_frames)
 
+        video_has_audio = pair.video.acodec is not None
         video_clip = _clip_from(
             pair.video, fps, cursor, source_in=v_src, group=group,
             confidence=sync.confidence if sync else None,
-            # Camera scratch audio is replaced by the recorder track, so drop it
-            # instead of playing both slightly out of phase.
-            src_enable="video" if pair.audio is not None else "all",
+            # Keep embedded audio disabled on the video lane when we place it on a
+            # dedicated track, to avoid double playback.
+            src_enable="video" if video_has_audio else "all",
         )
         v_track.clips.append(video_clip)
 
         duration = video_clip.duration
+
+        # Camera/video audio on its own track.
+        if video_has_audio:
+            cam_audio = _clip_from(
+                pair.video, fps, cursor, source_in=v_src, duration=duration,
+                group=group, confidence=sync.confidence if sync else None,
+                src_enable="audio",
+            )
+            cam_audio.note = "camera audio"
+            cam_a_track.clips.append(cam_audio)
+
+        # External recorder/folder audio on its own track.
         if pair.audio is not None:
             audio_clip = _clip_from(
                 pair.audio, fps, cursor, source_in=a_src, duration=duration,
@@ -474,7 +488,7 @@ def build_synced(
                 timeline.warnings.append(
                     f"{pair.video.name}: weak waveform match (r={sync.confidence:.2f})"
                 )
-            a_track.clips.append(audio_clip)
+            rec_a_track.clips.append(audio_clip)
         elif not any("no audio" in w for w in timeline.warnings):
             timeline.warnings.append(f"{pair.video.name}: no matching audio found")
 
@@ -486,5 +500,16 @@ def build_synced(
                 )
 
         cursor = video_clip.record_out
+
+    # Drop empty camera-audio track when no clips had embedded audio.
+    if not cam_a_track.clips:
+        timeline.tracks = [t for t in timeline.tracks if not (t.kind == "audio" and t.index == 1 and not t.clips)]
+        # Renumber recorder track to A1 if it's the only audio track.
+        audio_tracks = [t for t in timeline.tracks if t.kind == "audio"]
+        if len(audio_tracks) == 1:
+            audio_tracks[0].index = 1
+            audio_tracks[0].name = "A1"
+    if not rec_a_track.clips:
+        timeline.tracks = [t for t in timeline.tracks if t is not rec_a_track]
 
     return timeline
