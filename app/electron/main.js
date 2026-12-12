@@ -365,9 +365,9 @@ ipcMain.handle("shell:openFolder", async (_event, target) => {
   return openInNle(target);
 });
 
-ipcMain.handle("app:setTheme", (_event, theme) => {
-  const mode = theme === "light" ? "light" : "dark";
-  nativeTheme.themeSource = mode;
+function applyThemeToWindow(theme) {
+  const mode = theme === "system" ? (nativeTheme.shouldUseDarkColors ? "dark" : "light") : (theme === "light" ? "light" : "dark");
+  nativeTheme.themeSource = theme === "system" ? "system" : mode;
   if (mainWindow) {
     mainWindow.setBackgroundColor(THEME_BG[mode]);
     if (process.platform === "win32" && mainWindow.setTitleBarOverlay) {
@@ -375,7 +375,15 @@ ipcMain.handle("app:setTheme", (_event, theme) => {
       mainWindow.setTitleBarOverlay({ color: tb.color, symbolColor: tb.symbolColor, height: tb.height });
     }
   }
-  return true;
+  return mode;
+}
+
+ipcMain.handle("app:setTheme", (_event, theme) => {
+  return applyThemeToWindow(theme);
+});
+
+nativeTheme.on("updated", () => {
+  if (nativeTheme.themeSource === "system") applyThemeToWindow("system");
 });
 
 ipcMain.handle("app:info", () => {

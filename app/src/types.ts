@@ -117,7 +117,7 @@ export interface AppInfo {
   platform: string;
 }
 
-export type Theme = "light" | "dark";
+export type Theme = "light" | "dark" | "system";
 
 export interface SyncFlowApi {
   pickFolder(): Promise<string | null>;

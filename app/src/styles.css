@@ -2665,3 +2665,12 @@ button:hover:not(:disabled) {
   background: #f7f8fa !important;
   color: #111 !important;
 }
+.theme-select { gap: 8px; }
+.theme-select select {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
