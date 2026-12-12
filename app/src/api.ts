@@ -16,7 +16,15 @@ export function describeFailure(result: EngineResult<unknown>): string {
   if (result.error) return result.error;
   const stderr = (result.stderr || "").trim();
   if (stderr) {
-    const lines = stderr.split(/\r?\n/).filter(Boolean);
+    const lines = stderr
+      .split(/\r?\n/)
+      .map((l) => l.trimEnd())
+      .filter((l) => l && !l.startsWith("SYNCFLOW_PROGRESS "));
+    if (lines.length > 0) return lines.slice(-6).join("\n");
+  }
+  const stdout = (result.stdout || "").trim();
+  if (stdout) {
+    const lines = stdout.split(/\r?\n/).filter(Boolean);
     return lines.slice(-4).join("\n");
   }
   return `Engine exited with code ${result.code}.`;

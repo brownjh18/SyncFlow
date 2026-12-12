@@ -102,7 +102,12 @@ function runEngine(args, opts = {}) {
           data = null;
         }
       }
-      resolve({ ok: code === 0, code, data, stdout, stderr });
+      const cleanStderr = stderr
+        .split(/\r?\n/)
+        .filter((line) => !line.startsWith("SYNCFLOW_PROGRESS "))
+        .join("\n")
+        .trim();
+      resolve({ ok: code === 0, code, data, stdout, stderr: cleanStderr });
     });
   });
 }
