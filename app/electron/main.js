@@ -113,7 +113,11 @@ function buildArgs(options) {
   return args;
 }
 
-const THEME_BG = { dark: "#070a12", light: "#e9eefb" };
+const THEME_BG = { dark: "#0a0a0a", light: "#eef1f5" };
+const TITLEBAR = {
+  dark: { color: "#141414", symbolColor: "#e6e6e6", height: 40 },
+  light: { color: "#f3f5f8", symbolColor: "#1a1a1a", height: 40 },
+};
 
 function findIcon() {
   const candidates = [
@@ -138,16 +142,21 @@ let mainWindow = null;
 
 function createWindow() {
   const dark = nativeTheme.shouldUseDarkColors;
+  const tb = dark ? TITLEBAR.dark : TITLEBAR.light;
   mainWindow = new BrowserWindow({
-    width: 1360,
-    height: 860,
-    minWidth: 1000,
-    minHeight: 680,
+    width: 1400,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 720,
     backgroundColor: dark ? THEME_BG.dark : THEME_BG.light,
     show: false,
-    autoHideMenuBar: false,
+    autoHideMenuBar: true,
     title: "SyncFlow",
     icon: findIcon(),
+    titleBarStyle: process.platform === "win32" ? "hidden" : "hiddenInset",
+    ...(process.platform === "win32"
+      ? { titleBarOverlay: { color: tb.color, symbolColor: tb.symbolColor, height: tb.height } }
+      : { trafficLightPosition: { x: 14, y: 12 } }),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -359,7 +368,13 @@ ipcMain.handle("shell:openFolder", async (_event, target) => {
 ipcMain.handle("app:setTheme", (_event, theme) => {
   const mode = theme === "light" ? "light" : "dark";
   nativeTheme.themeSource = mode;
-  if (mainWindow) mainWindow.setBackgroundColor(THEME_BG[mode]);
+  if (mainWindow) {
+    mainWindow.setBackgroundColor(THEME_BG[mode]);
+    if (process.platform === "win32" && mainWindow.setTitleBarOverlay) {
+      const tb = TITLEBAR[mode];
+      mainWindow.setTitleBarOverlay({ color: tb.color, symbolColor: tb.symbolColor, height: tb.height });
+    }
+  }
   return true;
 });
 

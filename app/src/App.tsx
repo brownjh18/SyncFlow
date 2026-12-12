@@ -378,7 +378,38 @@ export default function App() {
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
+      onClick={() => setFileMenuOpen(false)}
     >
+      <div className="titlebar">
+        <div className="titlebar-left">
+          <img className="titlebar-logo" src={logoUrl} alt="" />
+          <span className="titlebar-name">SyncFlow</span>
+          <div className="titlebar-menus">
+            <div className="menu-wrap">
+              <button
+                type="button"
+                className={`titlebar-menu-btn${fileMenuOpen ? " active" : ""}`}
+                onClick={(e) => { e.stopPropagation(); setFileMenuOpen((v) => !v); }}
+              >
+                File
+              </button>
+              {fileMenuOpen && (
+                <div className="menu-pop" onClick={(e) => e.stopPropagation()}>
+                  <button type="button" onClick={() => { setFileMenuOpen(false); void chooseFolder(); }}>Import...<span>Ctrl+O</span></button>
+                  <div className="menu-sep" />
+                  <button type="button" onClick={() => { setFileMenuOpen(false); if (result?.files?.fcpxml) openResolveSheet(); else setError("Build a timeline first, then export to DaVinci Resolve."); }}>Export to DaVinci Resolve...</button>
+                  <button type="button" onClick={() => { setFileMenuOpen(false); const f = result?.files?.premiere; if (f) { void api.reveal(f); setNotice("Premiere XML is ready. In Premiere Pro: File > Import, then select the XML file."); } else { setError("Build a timeline first with Premiere XML output enabled."); } }}>Export to Premiere Pro...</button>
+                  <div className="menu-sep" />
+                  <button type="button" onClick={() => { setFileMenuOpen(false); void saveProject(false); }}>Save Project<span>Ctrl+S</span></button>
+                  <button type="button" onClick={() => { setFileMenuOpen(false); void saveProject(true); }}>Save Project As...<span>Ctrl+Shift+S</span></button>
+                </div>
+              )}
+            </div>
+            <button type="button" className="titlebar-menu-btn" onClick={(e) => { e.stopPropagation(); setFileMenuOpen(false); setAboutOpen(true); }}>About</button>
+          </div>
+        </div>
+        <div className="titlebar-drag" aria-hidden />
+      </div>
       <header className="appbar">
         <div className="appbar-left">
           <img className="appbar-logo" src={logoUrl} alt="SyncFlow logo" />
@@ -404,7 +435,7 @@ export default function App() {
           <button type="button" className="menu-btn" onClick={() => setAboutOpen(true)}>About</button>
         </div>
       </header>
-      <div className="app-body" onClick={() => setFileMenuOpen(false)}>
+      <div className="app-body">
       <aside className="sidebar">
 
         <button className="folder-pick" onClick={chooseFolder} type="button">
