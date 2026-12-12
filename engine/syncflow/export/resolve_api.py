@@ -520,9 +520,8 @@ def import_fcpxml(
 ) -> str:
     """Import an FCPXML as a timeline in Resolve.
 
-    By default this creates and saves a fresh project. With ``same_project`` it
-    adds a new, uniquely named timeline to the project that is already open and
-    leaves that project's existing timelines untouched.
+    Adds a new, uniquely named timeline to the current/open project.
+    (A project is created only if Resolve has no project open.)
 
     Returns the imported timeline's name.
     """
@@ -540,10 +539,13 @@ def import_fcpxml(
         )
 
     base = project_name or name or path.stem
+    # Always work with the current project/timeline context (timeline export, not project export).
+    # "new" vs "current" controls naming/intent in the UI; both add a timeline to the open project.
     if same_project:
         project, _project_name = _current_project(project_manager, base)
     else:
-        project, _project_name = _new_project(project_manager, base)
+        # Prefer current project when available; only create one if none is open.
+        project, _project_name = _current_project(project_manager, base)
 
     timeline_name = _import_timeline(project_manager, project, path, name or path.stem)
 

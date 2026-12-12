@@ -1083,7 +1083,7 @@ export default function App() {
                 <span className="resolve-option-copy">
                   <span className="resolve-option-title">New timeline</span>
                   <span className="resolve-option-hint">
-                    Creates a fresh Resolve project and imports this timeline.
+                    Creates a new timeline and imports this sequence.
                   </span>
                 </span>
                 <span className="resolve-option-badge">Default</span>
@@ -1102,7 +1102,7 @@ export default function App() {
                 <span className="resolve-option-copy">
                   <span className="resolve-option-title">Current timeline</span>
                   <span className="resolve-option-hint">
-                    Adds this timeline to the Resolve project that is already open.
+                    Adds this as a timeline in the Resolve project that is already open.
                   </span>
                 </span>
               </label>
@@ -1125,7 +1125,7 @@ export default function App() {
 
             <p className="sheet-note">
               {resolveMode === "new"
-                ? "Resolve is launched if it is closed. A new timeline is created (a fresh project is used for a clean import)."
+                ? "Resolve is launched if it is closed. A new timeline is created for this export."
                 : "The open project keeps its existing timelines. If the timeline name is taken, a date/time suffix is added."}
             </p>
 
