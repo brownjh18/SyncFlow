@@ -250,7 +250,7 @@ function TilesView({ items, excluded, onToggle }: Omit<ClipBrowserProps, "view" 
           const preview = previews.get(item.path);
           const thumb = preview?.data?.thumbnail;
           const waveform =
-            item.kind === "audio" && preview?.data?.waveform && preview.data.waveform.length > 0
+            preview?.data?.waveform && preview.data.waveform.length > 0
               ? preview.data.waveform
               : null;
 
@@ -278,7 +278,14 @@ function TilesView({ items, excluded, onToggle }: Omit<ClipBrowserProps, "view" 
                 <span className="clip-tile-kind">{item.kind}</span>
 
                 {item.kind === "video" && thumb ? (
-                  <img className="clip-tile-image" src={thumb} alt="" loading="lazy" />
+                  <>
+                    <img className="clip-tile-image" src={thumb} alt="" loading="lazy" />
+                    {waveform && (
+                      <div className="clip-tile-video-wave">
+                        <Waveform peaks={waveform} />
+                      </div>
+                    )}
+                  </>
                 ) : item.kind === "video" ? (
                   <svg className="clip-tile-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                     <path d="M8 5v14l11-7z" />

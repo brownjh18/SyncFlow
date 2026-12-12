@@ -1137,6 +1137,32 @@ tr.row-excluded .col-name {
   filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.2));
 }
 
+.clip-tile-video-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 34%;
+  background: linear-gradient(to top, rgba(10, 16, 28, 0.72), rgba(10, 16, 28, 0.08));
+  z-index: 1;
+  pointer-events: none;
+}
+
+.clip-tile-video-wave .clip-waveform {
+  inset: 18% 4% 10% 4%;
+  width: 92%;
+  height: 72%;
+  filter: none;
+}
+
+.clip-tile-video-wave .clip-waveform-bar {
+  fill: rgba(130, 220, 180, 0.95);
+}
+
+.clip-tile-video-wave .clip-waveform-mid {
+  stroke: rgba(255, 255, 255, 0.2);
+}
+
 .clip-waveform-mid {
   stroke: rgba(255, 255, 255, 0.28);
   stroke-width: 0.6;
@@ -1180,7 +1206,7 @@ tr.row-excluded .col-name {
   position: absolute;
   right: 9px;
   bottom: 9px;
-  z-index: 1;
+  z-index: 2;
   padding: 2px 7px;
   border-radius: 7px;
   background: rgba(0, 0, 0, 0.34);
