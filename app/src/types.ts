@@ -119,6 +119,23 @@ export interface AppInfo {
 
 export type Theme = "light" | "dark";
 
+export interface SyncFlowProjectData {
+  version: 1;
+  folder: string | null;
+  name: string;
+  mode: "sort" | "sync";
+  layout: "sequential" | "absolute";
+  gapCap: number;
+  maxOffset: number;
+  pairWindow: number;
+  reuseAudio: "auto" | "yes" | "no";
+  drift: boolean;
+  fps: string;
+  formats: string[];
+  excluded: string[];
+  result: BuildPayload | null;
+}
+
 export interface SyncFlowApi {
   pickFolder(): Promise<string | null>;
   scan(dir: string): Promise<EngineResult<MediaItem[]>>;
@@ -143,6 +160,10 @@ export interface SyncFlowApi {
   pathKind(target: string): Promise<"directory" | "file" | "missing">;
   setTheme(theme: Theme): Promise<boolean>;
   info(): Promise<AppInfo>;
+  projectOpen(): Promise<{ path: string; data: SyncFlowProjectData } | null>;
+  projectSave(payload: { path: string; data: SyncFlowProjectData }): Promise<string | null>;
+  projectSaveAs(payload: { suggestedName?: string; data: SyncFlowProjectData }): Promise<string | null>;
+  onMenuAction(handler: (payload: { action: string; payload?: unknown }) => void): () => void;
 }
 
 declare global {

@@ -2037,3 +2037,39 @@ details.card[open] summary {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Export bar / menu actions */
+.export-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.export-option {
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.export-option:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--panel);
+}
+.export-option:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.export-option strong {
+  font-size: 14px;
+}
+.export-option span {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}

@@ -22,4 +22,12 @@ contextBridge.exposeInMainWorld("syncflow", {
   pathKind: (target) => ipcRenderer.invoke("path:kind", target),
   setTheme: (theme) => ipcRenderer.invoke("app:setTheme", theme),
   info: () => ipcRenderer.invoke("app:info"),
+  projectOpen: () => ipcRenderer.invoke("project:open"),
+  projectSave: (payload) => ipcRenderer.invoke("project:save", payload),
+  projectSaveAs: (payload) => ipcRenderer.invoke("project:saveAs", payload),
+  onMenuAction: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on("menu:action", listener);
+    return () => ipcRenderer.removeListener("menu:action", listener);
+  },
 });

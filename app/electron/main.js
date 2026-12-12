@@ -138,7 +138,7 @@ function createWindow() {
     minHeight: 680,
     backgroundColor: dark ? THEME_BG.dark : THEME_BG.light,
     show: false,
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     title: "SyncFlow",
     icon: findIcon(),
     webPreferences: {
@@ -195,10 +195,97 @@ function createWindow() {
   });
 }
 
+function sendMenu(action, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("menu:action", { action, payload });
+  }
+}
+
+function buildMenu() {
+  const template = [
+    {
+      label: "File",
+      submenu: [
+        {
+          label: "Import...",
+          accelerator: "CmdOrCtrl+O",
+          click: () => sendMenu("import"),
+        },
+        { type: "separator" },
+        {
+          label: "Export to DaVinci Resolve...",
+          click: () => sendMenu("export-resolve"),
+        },
+        {
+          label: "Export to Premiere Pro...",
+          click: () => sendMenu("export-premiere"),
+        },
+        { type: "separator" },
+        {
+          label: "Save Project",
+          accelerator: "CmdOrCtrl+S",
+          click: () => sendMenu("save-project"),
+        },
+        {
+          label: "Save Project As...",
+          accelerator: "CmdOrCtrl+Shift+S",
+          click: () => sendMenu("save-project-as"),
+        },
+        { type: "separator" },
+        { role: process.platform === "darwin" ? "close" : "quit" },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+    {
+      label: "View",
+      submenu: [
+        { role: "reload" },
+        { role: "toggleDevTools" },
+        { type: "separator" },
+        { role: "resetZoom" },
+        { role: "zoomIn" },
+        { role: "zoomOut" },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+      ],
+    },
+    {
+      label: "About",
+      submenu: [
+        {
+          label: "About SyncFlow",
+          click: () => {
+            dialog.showMessageBox(mainWindow, {
+              type: "info",
+              title: "About SyncFlow",
+              message: "SyncFlow",
+              detail:
+                "SyncFlow sorts and syncs media into timelines for DaVinci Resolve and Premiere Pro.\n\nVersion: 0.1.0",
+              buttons: ["OK"],
+            });
+          },
+        },
+      ],
+    },
+  ];
+  return Menu.buildFromTemplate(template);
+}
+
 app.setName("SyncFlow");
 
 app.whenReady().then(() => {
-  Menu.setApplicationMenu(null);
+  Menu.setApplicationMenu(buildMenu());
   nativeTheme.themeSource = "system";
   createWindow();
 
@@ -280,4 +367,34 @@ ipcMain.handle("app:info", () => {
     packaged: app.isPackaged,
     platform: process.platform,
   };
+});
+
+ipcMain.handle("project:open", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Open SyncFlow Project",
+    filters: [{ name: "SyncFlow Project", extensions: ["syncflow.json", "json"] }],
+    properties: ["openFile"],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  const filePath = result.filePaths[0];
+  const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  return { path: filePath, data };
+});
+
+ipcMain.handle("project:save", async (_event, payload) => {
+  const filePath = payload?.path;
+  if (!filePath) return null;
+  fs.writeFileSync(filePath, JSON.stringify(payload.data, null, 2), "utf8");
+  return filePath;
+});
+
+ipcMain.handle("project:saveAs", async (_event, payload) => {
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: "Save SyncFlow Project",
+    defaultPath: payload?.suggestedName || "project.syncflow.json",
+    filters: [{ name: "SyncFlow Project", extensions: ["syncflow.json"] }],
+  });
+  if (result.canceled || !result.filePath) return null;
+  fs.writeFileSync(result.filePath, JSON.stringify(payload.data, null, 2), "utf8");
+  return result.filePath;
 });

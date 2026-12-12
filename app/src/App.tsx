@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { api, describeFailure, joinPath } from "./api";
-import type { AppInfo, BuildOptions, BuildPayload, MediaItem, Theme } from "./types";
+import type { AppInfo, BuildOptions, BuildPayload, MediaItem, SyncFlowProjectData, Theme } from "./types";
 import { ClipBrowser } from "./components/ClipBrowser";
 import type { ClipView } from "./components/ClipBrowser";
 import { TimelineBar } from "./components/TimelineBar";
@@ -45,9 +45,11 @@ export default function App() {
   const [view, setView] = useState<ClipView>(initialView);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [resolving, setResolving] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [resolveOpen, setResolveOpen] = useState(false);
   const [resolveMode, setResolveMode] = useState<"new" | "current">("new");
   const [resolveName, setResolveName] = useState("");
+  const [projectPath, setProjectPath] = useState<string | null>(null);
 
   const [mode, setMode] = useState<"sort" | "sync">("sort");
   const [layout, setLayout] = useState<"sequential" | "absolute">("sequential");
@@ -130,6 +132,66 @@ export default function App() {
     if (!initial) return;
     setFolder(initial);
     void scanFolder(initial);
+  }, [scanFolder]);
+
+  const projectData = useCallback((): SyncFlowProjectData => ({
+    version: 1,
+    folder,
+    name,
+    mode,
+    layout,
+    gapCap,
+    maxOffset,
+    pairWindow,
+    reuseAudio,
+    drift,
+    fps,
+    formats,
+    excluded: [...excluded],
+    result,
+  }), [folder, name, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, fps, formats, excluded, result]);
+
+  const saveProject = useCallback(async (saveAs: boolean) => {
+    const data = projectData();
+    const suggestedName = (name.trim() || (folder ? folder.split(/[\\/]/).filter(Boolean).pop() : "project") || "project") + ".syncflow.json";
+    const path = !saveAs && projectPath
+      ? await api.projectSave({ path: projectPath, data })
+      : await api.projectSaveAs({ suggestedName, data });
+    if (path) {
+      setProjectPath(path);
+      setNotice(`Project saved: ${path}`);
+    }
+  }, [projectData, projectPath, name, folder]);
+
+  const openProject = useCallback(async () => {
+    const opened = await api.projectOpen();
+    if (!opened) return;
+    const d = opened.data;
+    setProjectPath(opened.path);
+    setFolder(d.folder ?? null);
+    setName(d.name ?? "");
+    setMode(d.mode === "sync" ? "sync" : "sort");
+    setLayout(d.layout === "absolute" ? "absolute" : "sequential");
+    setGapCap(typeof d.gapCap === "number" ? d.gapCap : 5);
+    setMaxOffset(typeof d.maxOffset === "number" ? d.maxOffset : 300);
+    setPairWindow(typeof d.pairWindow === "number" ? d.pairWindow : 3600);
+    setReuseAudio(d.reuseAudio === "yes" || d.reuseAudio === "no" ? d.reuseAudio : "auto");
+    setDrift(Boolean(d.drift));
+    setFps(d.fps || "auto");
+    setFormats(Array.isArray(d.formats) && d.formats.length ? d.formats : ["fcpxml", "premiere", "edl"]);
+    setExcluded(new Set(Array.isArray(d.excluded) ? d.excluded : []));
+    setResult(d.result ?? null);
+    setError(null);
+    setNotice(`Project opened: ${opened.path}`);
+    if (d.folder) {
+      await scanFolder(d.folder);
+      if (d.result) {
+        setResult(d.result);
+        setTab("timeline");
+      }
+    } else {
+      setItems(null);
+    }
   }, [scanFolder]);
 
   const chooseFolder = useCallback(async () => {
@@ -243,6 +305,27 @@ export default function App() {
     const response = await api.doctor();
     setDiagnostics((response.stdout || response.stderr || "no output").trim());
   }, []);
+
+  useEffect(() => {
+    return api.onMenuAction(({ action }) => {
+      if (action === "import") void chooseFolder();
+      if (action === "export-resolve") {
+        if (result?.files?.fcpxml) openResolveSheet();
+        else setError("Build a timeline first, then export to DaVinci Resolve.");
+      }
+      if (action === "export-premiere") {
+        const file = result?.files?.premiere;
+        if (file) {
+          void api.reveal(file);
+          setNotice("Premiere XML is ready. In Premiere Pro: File > Import, then select the XML file.");
+        } else {
+          setError("Build a timeline first with Premiere XML output enabled.");
+        }
+      }
+      if (action === "save-project") void saveProject(false);
+      if (action === "save-project-as") void saveProject(true);
+    });
+  }, [chooseFolder, openResolveSheet, result, saveProject]);
 
   const includedWorking = useMemo(
     () => (items ?? []).filter((item) => !item.error && !excluded.has(item.path)),
@@ -644,6 +727,57 @@ export default function App() {
 
           {tab === "timeline" && result && (
             <div className="stack">
+              <div className="card export-bar">
+                <div className="card-head">
+                  <div>
+                    <h2>Timeline ready</h2>
+                    <span className="muted">Export to your editor or save this project.</span>
+                  </div>
+                  <div className="actions" style={{ marginTop: 0 }}>
+                    <button type="button" onClick={() => setExportOpen((v) => !v)}>
+                      Export
+                    </button>
+                    <button type="button" className="secondary" onClick={() => void saveProject(false)}>
+                      Save Project
+                    </button>
+                  </div>
+                </div>
+                {exportOpen && (
+                  <div className="export-options">
+                    <button
+                      type="button"
+                      className="export-option"
+                      onClick={() => {
+                        setExportOpen(false);
+                        openResolveSheet();
+                      }}
+                      disabled={!result.files.fcpxml}
+                    >
+                      <strong>DaVinci Resolve</strong>
+                      <span>Send timeline directly to Resolve (creates project or adds timeline).</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="export-option"
+                      onClick={() => {
+                        setExportOpen(false);
+                        const file = result.files.premiere;
+                        if (file) {
+                          void api.reveal(file);
+                          setNotice("Premiere XML is ready. In Premiere Pro: File > Import, then select the XML file.");
+                        } else {
+                          setError("Premiere XML was not generated. Enable Premiere XML output and build again.");
+                        }
+                      }}
+                      disabled={!result.files.premiere}
+                    >
+                      <strong>Premiere Pro</strong>
+                      <span>Reveal Premiere XML for import (File &gt; Import in Premiere Pro).</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <TimelineBar timeline={result.timeline} />
               <SyncPanel timeline={result.timeline} />
 
@@ -701,17 +835,21 @@ export default function App() {
                 <div className="actions">
                   <button
                     type="button"
-                    onClick={openResolveSheet}
-                    disabled={!result.files.fcpxml || resolving}
-                  >
-                    {resolving ? "Sending to Resolve..." : "Send to Resolve"}
-                  </button>
-                  <button
-                    type="button"
                     className="secondary"
                     onClick={() => api.reveal(result.files.fcpxml ?? result.report)}
                   >
                     Show FCPXML
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      const file = result.files.premiere;
+                      if (file) void api.reveal(file);
+                    }}
+                    disabled={!result.files.premiere}
+                  >
+                    Show Premiere XML
                   </button>
                 </div>
               </div>
