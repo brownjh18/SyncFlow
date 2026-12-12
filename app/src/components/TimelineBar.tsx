@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { formatDuration } from "../api";
 import type { Clip, Timeline, Track } from "../types";
 
@@ -105,10 +105,45 @@ export function TimelineBar({ timeline }: { timeline: Timeline }) {
   const total = Math.max(timeline.duration_frames, 1);
   const tracks = withEmbeddedAudioTracks(timeline);
   const [zoom, setZoom] = useState(1);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const zoomIn = () => setZoom((z) => Math.min(8, +(z * 1.25).toFixed(2)));
   const zoomOut = () => setZoom((z) => Math.max(1, +(z / 1.25).toFixed(2)));
   const zoomReset = () => setZoom(1);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      // Touchpad pinch often arrives as ctrl+wheel; also support meta+wheel.
+      const isPinch = e.ctrlKey || e.metaKey;
+      const isVerticalWheel = Math.abs(e.deltaY) >= Math.abs(e.deltaX) && e.deltaY !== 0;
+      // Zoom on pinch, or on mousewheel/vertical wheel over the timeline.
+      // Leave horizontal trackpad scrolling alone.
+      if (!isPinch && !isVerticalWheel) return;
+      e.preventDefault();
+      const delta = e.deltaY;
+      if (delta === 0) return;
+      const factor = delta < 0 ? 1.1 : 0.9;
+      const rect = el.getBoundingClientRect();
+      const cursorX = e.clientX - rect.left + el.scrollLeft;
+      const ratio = cursorX / Math.max(el.scrollWidth, 1);
+
+      setZoom((prev) => {
+        const next = Math.min(8, Math.max(1, +(prev * factor).toFixed(3)));
+        // adjust scroll so zoom focuses around cursor
+        requestAnimationFrame(() => {
+          const node = scrollRef.current;
+          if (!node) return;
+          const nextCursor = ratio * node.scrollWidth;
+          node.scrollLeft = Math.max(0, nextCursor - (e.clientX - node.getBoundingClientRect().left));
+        });
+        return next;
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   return (
     <div className="timeline">
@@ -131,7 +166,7 @@ export function TimelineBar({ timeline }: { timeline: Timeline }) {
       </div>
 
       <div className="timeline-body">
-        <div className="timeline-scroll">
+        <div className="timeline-scroll" ref={scrollRef}>
           <div className="timeline-canvas" style={{ width: `${zoom * 100}%` }}>
             <Ruler total={total} fps={fps} />
             {tracks.map((track) => (
@@ -143,3 +178,4 @@ export function TimelineBar({ timeline }: { timeline: Timeline }) {
     </div>
   );
 }
+
