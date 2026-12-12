@@ -133,6 +133,12 @@ def build(timeline: Timeline) -> str:
     for track in timeline.tracks:
         lane = lane_of[id(track)]
         for clip in track.clips:
+            # Connected audio-only clips (separate recorder/folder tracks) are
+            # unreliable as FCPXML imports in Resolve (can become unlinked/misplaced).
+            # Keep video clips with embedded audio; Resolve handoff places separate
+            # audio tracks via the scripting API.
+            if lane is not None and clip.kind == "audio":
+                continue
             ref = resources.asset_id(clip, sequence_fd)
             elements.append((clip.record_in, _clip_element(clip, ref, sequence_fd, lane)))
 

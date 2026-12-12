@@ -133,6 +133,7 @@ export interface SyncFlowApi {
     name?: string;
     project?: string;
     sameProject?: boolean;
+    timelineJson?: string;
   }): Promise<EngineResult<unknown>>;
   preview(target: string): Promise<EngineResult<PreviewData>>;
   doctor(): Promise<EngineResult<unknown>>;

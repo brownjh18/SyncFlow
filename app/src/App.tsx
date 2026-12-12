@@ -216,8 +216,8 @@ export default function App() {
     try {
       const response = await api.importResolve(
         resolveMode === "new"
-          ? { file, name, project: name }
-          : { file, name, sameProject: true },
+          ? { file, name, project: name, timelineJson: result.timeline_json }
+          : { file, name, sameProject: true, timelineJson: result.timeline_json },
       );
       if (response.ok) {
         setResolveOpen(false);

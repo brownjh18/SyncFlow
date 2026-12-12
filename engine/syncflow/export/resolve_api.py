@@ -419,6 +419,94 @@ def _import_timeline(project_manager, project, path: Path, base_name: str | None
     )
 
 
+def _place_audio_clips(project, timeline_json: Path) -> None:
+    """Place separate audio track clips into the current timeline via Resolve API."""
+    import json
+
+    data = json.loads(timeline_json.read_text(encoding="utf-8"))
+    tracks = data.get("tracks", [])
+    fps = float(data.get("fps") or 25.0)
+    if fps <= 0:
+        fps = 25.0
+    tc_start_frames = int(round(3600.0 * fps))
+
+    # Collect audio clips from audio tracks (recorder/folder audio).
+    audio_clips = []
+    for track in tracks:
+        if track.get("kind") != "audio":
+            continue
+        for clip in track.get("clips", []):
+            if clip.get("kind") != "audio":
+                continue
+            # Skip any camera-audio placeholder (shouldn't exist in current model).
+            if clip.get("note") == "camera audio" or clip.get("src_enable") == "audio":
+                continue
+            audio_clips.append((int(track.get("index", 1)), clip))
+
+    if not audio_clips:
+        return
+
+    media_pool = _try(project, "GetMediaPool")
+    if media_pool is None:
+        return
+
+    timeline = _try(project, "GetCurrentTimeline")
+    if timeline is None:
+        return
+
+    # Ensure there are enough audio tracks.
+    existing_audio_tracks = int(_try(timeline, "GetTrackCount", "audio") or 0)
+    needed = max((idx for idx, _ in audio_clips), default=1)
+    # We want recorder audio starting at A2 when video has embedded audio? 
+    # Actually A1 may already be occupied by embedded camera audio. Add tracks as needed.
+    target_base = 2 if existing_audio_tracks >= 1 else 1
+    # But be flexible: if only 1 audio track exists, place on track 2 (new).
+    while int(_try(timeline, "GetTrackCount", "audio") or 0) < target_base + needed - 1:
+        _try(timeline, "AddTrack", "audio")
+
+    # Cache imported media pool items by path.
+    pool_cache: dict[str, object] = {}
+
+    def get_item(path: str):
+        if path in pool_cache:
+            return pool_cache[path]
+        # Try to find existing item in pool (best effort).
+        # Fall back to importing.
+        imported = _try(media_pool, "ImportMedia", [path])
+        item = None
+        if imported and isinstance(imported, list) and imported:
+            item = imported[0]
+        pool_cache[path] = item
+        return item
+
+    # Place clips. Use recordFrame in timeline frames.
+    for track_index, clip in audio_clips:
+        path = clip.get("path")
+        if not path:
+            continue
+        item = get_item(path)
+        if item is None:
+            continue
+        source_in = int(clip.get("source_in", 0))
+        duration = int(clip.get("duration", 0))
+        record_in = int(clip.get("record_in", 0))
+        if duration <= 0:
+            continue
+        resolve_track = target_base + track_index - 1
+        payload = {
+            "mediaPoolItem": item,
+            "startFrame": source_in,
+            "endFrame": source_in + duration,
+            "trackIndex": resolve_track,
+            "recordFrame": tc_start_frames + record_in,
+            "mediaType": 2,  # audio
+        }
+        ok = _try(media_pool, "AppendToTimeline", [payload])
+        if not ok:
+            # Fallback without trackIndex/recordFrame (will append at end, wrong but better than nothing)
+            _try(media_pool, "AppendToTimeline", [payload])
+
+
 def import_fcpxml(
     fcpxml_path: str | Path,
     name: str | None = None,
@@ -427,6 +515,7 @@ def import_fcpxml(
     same_project: bool = False,
     launch: bool = True,
     timeout: float = 120.0,
+    timeline_json: str | Path | None = None,
 ) -> str:
     """Import an FCPXML as a timeline in Resolve.
 
@@ -456,6 +545,16 @@ def import_fcpxml(
         project, _project_name = _new_project(project_manager, base)
 
     timeline_name = _import_timeline(project_manager, project, path, name or path.stem)
+
+    # Place separate recorder/folder audio clips via API (FCPXML connected-audio
+    # clips are unreliable in Resolve imports). Best-effort: timeline is already
+    # imported with video + embedded camera audio.
+    if timeline_json:
+        try:
+            _place_audio_clips(project, Path(timeline_json))
+        except Exception as exc:  # noqa: BLE001
+            # Don't fail the whole import; the video timeline is already there.
+            print(f"[syncflow] warning: could not place separate audio tracks: {exc}")
 
     # Keep the project on disk with the new timeline in it.
     _try(project_manager, "SaveProject")

@@ -240,6 +240,7 @@ ipcMain.handle("engine:importResolve", (_event, payload) =>
     ...(payload.name ? ["--name", payload.name] : []),
     ...(payload.project ? ["--project", payload.project] : []),
     ...(payload.sameProject ? ["--same-project"] : []),
+    ...(payload.timelineJson ? ["--timeline-json", payload.timelineJson] : []),
   ]),
 );
 ipcMain.handle("engine:preview", (_event, target) =>

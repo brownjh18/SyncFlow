@@ -49,21 +49,21 @@ def test_fcpxml_structure():
     formats = resources.findall("format")
     assets = resources.findall("asset")
     assert len(formats) >= 1
-    assert len(assets) == 3  # two videos + one recorder file
+    # Separate recorder/folder audio is placed by Resolve API, not FCPXML connected clips.
+    assert len(assets) == 2  # two videos
 
     sequence = root.find("library/event/project/sequence")
     assert sequence is not None
     assert sequence.get("tcStart") == "3600s"
     spine = sequence.find("spine")
     clips = spine.findall("asset-clip")
-    assert len(clips) == 3
+    assert len(clips) == 2
     # Primary storyline starts at the 1-hour origin and is frame-quantized.
     assert clips[0].get("offset") == "3600s"
     assert clips[0].get("duration") == "5s"
 
-    # Standalone audio lives on lane -1 as a connected clip.
-    audio_clip = [c for c in clips if c.get("lane") == "-1"]
-    assert len(audio_clip) == 1
+    # No separate connected audio clips in FCPXML (they are unreliable in Resolve).
+    assert [c for c in clips if c.get("lane") is not None] == []
 
     # Every asset points at a real file URL.
     for asset in assets:
@@ -96,11 +96,11 @@ def test_fcpxml_sync_lanes_and_offsets():
     tl = build_synced([Pair(video=video, audio=audio, sync=sync, group="g001")], Fraction(25))
     root = ET.fromstring(fcpxml.build(tl))
     spine = root.find("library/event/project/sequence/spine")
-    rec_audio = root.find("library/event/project/sequence/spine/asset-clip[@lane='-1']")
-    assert rec_audio is not None
-    assert rec_audio.get("start") == "3602s"  # 1-hour origin + 2 s trimmed off the recorder head
+    # Video clip is primary and keeps embedded camera audio enabled.
     video_clip = [c for c in spine.findall("asset-clip") if c.get("lane") is None][0]
     assert video_clip.get("srcEnable") is None  # "all" is default; keeps camera audio working
+    # Recorder audio is placed by Resolve API (not as unreliable FCPXML connected clip).
+    assert root.find("library/event/project/sequence/spine/asset-clip[@lane='-1']") is None
 
 
 def test_edl_structure():

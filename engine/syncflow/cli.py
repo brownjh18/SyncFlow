@@ -360,6 +360,7 @@ def cmd_import_resolve(args: argparse.Namespace) -> int:
             project_name=args.project,
             same_project=args.same_project,
             launch=not args.no_launch,
+            timeline_json=args.timeline_json,
         )
     except Exception as exc:  # noqa: BLE001
         print(f"error: {exc}", file=sys.stderr)
@@ -505,6 +506,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Resolve project name to create (default: timeline name)")
     p.add_argument("--same-project", action="store_true",
                    help="add a new timeline to the open project instead of creating one")
+    p.add_argument("--timeline-json", default=None,
+                   help="timeline JSON to place separate recorder/folder audio tracks via Resolve API")
     p.add_argument("--no-launch", action="store_true",
                    help="do not start Resolve if it is closed")
     p.set_defaults(func=cmd_import_resolve)
