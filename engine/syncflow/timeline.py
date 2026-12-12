@@ -246,7 +246,6 @@ def build_sorted(
     gap_cap: float | None = 5.0,
     start: float = 0.0,
     source_dir: str = "",
-    camera_audio_track: bool = False,
 ) -> Timeline:
     """Lay clips out in capture-time order.
 
@@ -290,20 +289,9 @@ def build_sorted(
             record = cursor
 
         v_track = _free_track("video", record)
-        video_has_audio = info.acodec is not None
-        clip = _clip_from(
-            info,
-            fps,
-            record,
-            src_enable="video" if (camera_audio_track and video_has_audio) else "all",
-        )
+        # Keep embedded camera audio enabled (same as normal Resolve import).
+        clip = _clip_from(info, fps, record, src_enable="all")
         v_track.clips.append(clip)
-
-        if camera_audio_track and video_has_audio:
-            a_track = _ensure_track(timeline, "audio", v_track.index)
-            cam = _clip_from(info, fps, record, duration=clip.duration, src_enable="audio")
-            cam.note = "camera audio"
-            a_track.clips.append(cam)
 
         cursor = clip.record_out
         prev_epoch = info.start_epoch
@@ -311,7 +299,6 @@ def build_sorted(
     # Standalone audio files from the selected folder go on their own track(s).
     cursor = start_frames
     prev_epoch = None
-    audio_start_index = 1 + max((t.index for t in timeline.tracks if t.kind == "video"), default=0) if camera_audio_track else 1
     for info in sorted(
         (i for i in audios if i.start_epoch is not None),
         key=lambda i: (i.start_epoch, i.path.lower()),
@@ -323,7 +310,7 @@ def build_sorted(
             record = max(record, cursor)
         else:
             record = cursor
-        a_track = _free_track("audio", record, start_index=audio_start_index)
+        a_track = _free_track("audio", record, start_index=1)
         clip = _clip_from(info, fps, record)
         a_track.clips.append(clip)
         cursor = clip.record_out
@@ -479,7 +466,6 @@ def build_synced(
     start: float = 0.0,
     source_dir: str = "",
     drift: dict[str, float] | None = None,
-    camera_audio_track: bool = False,
 ) -> Timeline:
     """Build a two-track timeline where audio is waveform-aligned to picture."""
     videos = [p.video for p in pairs]
@@ -487,8 +473,7 @@ def build_synced(
     timeline = _empty_timeline(name, fps, width, height, "sync", source_dir)
 
     v_track = _ensure_track(timeline, "video", 1)
-    cam_a_track = _ensure_track(timeline, "audio", 1)
-    rec_a_track = _ensure_track(timeline, "audio", 2)
+    rec_a_track = _ensure_track(timeline, "audio", 1)
 
     cursor = _frames(start, fps)
     for pair in pairs:
@@ -506,28 +491,17 @@ def build_synced(
             else:
                 v_src = max(0, -lag_frames)
 
-        video_has_audio = pair.video.acodec is not None
-        separate_cam = camera_audio_track and video_has_audio
+        # Keep camera audio embedded/enabled on the video clip (normal Resolve import).
         video_clip = _clip_from(
             pair.video, fps, cursor, source_in=v_src, group=group,
             confidence=sync.confidence if sync else None,
-            src_enable="video" if separate_cam else "all",
+            src_enable="all",
         )
         v_track.clips.append(video_clip)
 
         duration = video_clip.duration
-
-        if separate_cam:
-            cam_audio = _clip_from(
-                pair.video, fps, cursor, source_in=v_src, duration=duration,
-                group=group, confidence=sync.confidence if sync else None,
-                src_enable="audio",
-            )
-            cam_audio.note = "camera audio"
-            cam_a_track.clips.append(cam_audio)
-
         if pair.audio is not None:
-            target = rec_a_track if camera_audio_track else cam_a_track
+            # Add selected/folder recorder audio on its own track, synced to the video.
             audio_clip = _clip_from(
                 pair.audio, fps, cursor, source_in=a_src, duration=duration,
                 group=group, confidence=sync.confidence if sync else None,
@@ -538,7 +512,7 @@ def build_synced(
                 timeline.warnings.append(
                     f"{pair.video.name}: weak waveform match (r={sync.confidence:.2f})"
                 )
-            target.clips.append(audio_clip)
+            rec_a_track.clips.append(audio_clip)
         elif not any("no audio" in w for w in timeline.warnings):
             timeline.warnings.append(f"{pair.video.name}: no matching audio found")
 
@@ -551,26 +525,7 @@ def build_synced(
 
         cursor = video_clip.record_out
 
-    # Normalize track layout.
-    if not cam_a_track.clips and not rec_a_track.clips:
-        timeline.tracks = [t for t in timeline.tracks if not (t.kind == "audio")]
-    elif camera_audio_track:
-        if not cam_a_track.clips:
-            timeline.tracks = [t for t in timeline.tracks if t is not cam_a_track]
-        if not rec_a_track.clips:
-            timeline.tracks = [t for t in timeline.tracks if t is not rec_a_track]
-        audio_tracks = sorted([t for t in timeline.tracks if t.kind == "audio"], key=lambda t: t.index)
-        for n, track in enumerate(audio_tracks, start=1):
-            track.index = n
-            track.name = f"A{n}"
-    else:
-        # Default compatible mode: only recorder/folder audio track is used.
+    if not rec_a_track.clips:
         timeline.tracks = [t for t in timeline.tracks if t is not rec_a_track]
-        if not cam_a_track.clips:
-            timeline.tracks = [t for t in timeline.tracks if t is not cam_a_track]
-        audio_tracks = sorted([t for t in timeline.tracks if t.kind == "audio"], key=lambda t: t.index)
-        for n, track in enumerate(audio_tracks, start=1):
-            track.index = n
-            track.name = f"A{n}"
 
     return timeline

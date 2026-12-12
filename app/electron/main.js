@@ -99,7 +99,6 @@ function buildArgs(options) {
   }
 
   if (options.fps && options.fps !== "auto") args.push("--fps", options.fps);
-  if (options.cameraAudioTrack) args.push("--camera-audio-track");
   if (Array.isArray(options.exclude) && options.exclude.length) {
     args.push("--exclude", ...options.exclude);
   }

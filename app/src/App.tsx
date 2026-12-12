@@ -9,7 +9,7 @@ import { SyncPanel } from "./components/SyncPanel";
 import logoUrl from "./assets/syncflow-mark.png";
 import "./styles.css";
 
-type Tab = "clips" | "timeline" | "outputs";
+type Tab = "clips" | "timeline";
 
 function initialTheme(): Theme {
   const stored = document.documentElement.dataset.theme;
@@ -56,7 +56,6 @@ export default function App() {
   const [pairWindow, setPairWindow] = useState(3600);
   const [reuseAudio, setReuseAudio] = useState<"auto" | "yes" | "no">("auto");
   const [drift, setDrift] = useState(false);
-  const [cameraAudioTrack, setCameraAudioTrack] = useState(false);
   const [fps, setFps] = useState("auto");
   const [formats, setFormats] = useState<string[]>(["fcpxml", "premiere", "edl"]);
   const [name, setName] = useState("");
@@ -172,7 +171,6 @@ export default function App() {
       pairWindow,
       reuseAudio: reuseAudio === "auto" ? null : reuseAudio === "yes",
       drift,
-      cameraAudioTrack,
       fps,
       formats,
       name: name.trim(),
@@ -194,7 +192,7 @@ export default function App() {
     } finally {
       setBusy(null);
     }
-  }, [folder, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, cameraAudioTrack, fps, formats, name, excluded]);
+  }, [folder, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, fps, formats, name, excluded]);
 
   const openResolveSheet = useCallback(() => {
     if (!result?.files?.fcpxml) return;
@@ -473,14 +471,6 @@ export default function App() {
               placeholder="from folder name"
             />
           </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={cameraAudioTrack}
-              onChange={(event) => setCameraAudioTrack(event.target.checked)}
-            />
-            <span>Camera audio on separate track (experimental)</span>
-          </label>
         </div>
 
         <div className="group">
@@ -520,7 +510,7 @@ export default function App() {
       <main className="content">
         <header className="topbar">
           <div className="tabs">
-            {(["clips", "timeline", "outputs"] as Tab[]).map((entry) => (
+            {(["clips", "timeline"] as Tab[]).map((entry) => (
               <button
                 key={entry}
                 type="button"
@@ -528,7 +518,7 @@ export default function App() {
                 onClick={() => setTab(entry)}
                 disabled={entry !== "clips" && !result}
               >
-                {entry === "clips" ? "Clips" : entry === "timeline" ? "Timeline" : "Outputs"}
+                {entry === "clips" ? "Clips" : "Timeline"}
               </button>
             ))}
           </div>
@@ -656,6 +646,7 @@ export default function App() {
             <div className="stack">
               <TimelineBar timeline={result.timeline} />
               <SyncPanel timeline={result.timeline} />
+
               {result.warnings.length > 0 && (
                 <div className="card warnings">
                   <div className="card-head">
@@ -668,14 +659,10 @@ export default function App() {
                   </ul>
                 </div>
               )}
-            </div>
-          )}
 
-          {tab === "outputs" && result && (
-            <div className="stack">
               <div className="card">
                 <div className="card-head">
-                  <h2>Files</h2>
+                  <h2>Outputs</h2>
                   <button type="button" className="link" onClick={() => api.openFolder(outDir ?? "")}>
                     Open folder
                   </button>
