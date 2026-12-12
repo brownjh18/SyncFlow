@@ -6,8 +6,12 @@ const path = require("node:path");
 const fs = require("node:fs");
 
 // app/ lives inside SyncFlow/, next to engine/ and .venv/
-const REPO_ROOT = path.resolve(__dirname, "..", "..");
-const ENGINE_DIR = path.join(REPO_ROOT, "engine");
+const REPO_ROOT = process.env.SYNCFLOW_REPO
+  ? path.resolve(process.env.SYNCFLOW_REPO)
+  : (app.isPackaged ? process.resourcesPath : path.resolve(__dirname, "..", ".."));
+const ENGINE_DIR = fs.existsSync(path.join(process.resourcesPath || "", "engine"))
+  ? path.join(process.resourcesPath, "engine")
+  : path.join(REPO_ROOT, "engine");
 
 function findEngine() {
   const candidates = [];
