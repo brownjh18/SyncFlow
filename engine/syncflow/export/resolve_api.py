@@ -24,6 +24,13 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+def _progress(percent: int, stage: str) -> None:
+    try:
+        print(f"SYNCFLOW_PROGRESS {json.dumps({'percent': int(percent), 'stage': stage}, ensure_ascii=False)}", file=sys.stderr, flush=True)
+    except Exception:
+        pass
+
+
 _MODULE_HINTS = [
     Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
     / "Blackmagic Design"
@@ -529,6 +536,7 @@ def import_fcpxml(
     if not path.is_file():
         raise FileNotFoundError(str(path))
 
+    _progress(15, "Connecting to DaVinci Resolve...")
     resolve = ensure_running(launch=launch, timeout=timeout)
     project_manager, error = _attempt(resolve, "GetProjectManager")
     if project_manager is None:
@@ -547,7 +555,9 @@ def import_fcpxml(
         # Prefer current project when available; only create one if none is open.
         project, _project_name = _current_project(project_manager, base)
 
+    _progress(40, "Importing timeline into Resolve...")
     timeline_name = _import_timeline(project_manager, project, path, name or path.stem)
+    _progress(75, "Timeline imported. Placing audio tracks...")
 
     # Place separate recorder/folder audio clips via API (FCPXML connected-audio
     # clips are unreliable in Resolve imports). Best-effort: timeline is already
@@ -560,6 +570,8 @@ def import_fcpxml(
             print(f"[syncflow] warning: could not place separate audio tracks: {exc}")
 
     # Keep the project on disk with the new timeline in it.
+    _progress(90, "Saving Resolve project...")
     _try(project_manager, "SaveProject")
+    _progress(100, "Done")
 
     return timeline_name
