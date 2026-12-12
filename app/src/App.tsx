@@ -592,15 +592,30 @@ export default function App() {
         </button>
         {outDir && <p className="hint mono out-dir" title={outDir}>{outDir}</p>}
 
-        <div className="sidebar-foot">
-          <button type="button" className="link" onClick={checkSetup}>
-            Check engine
-          </button>
-          {info && (
-            <span className="mono muted" title={info.engineCommand}>
-              {info.packaged ? "packaged" : "dev"} · {info.platform}
-            </span>
-          )}
+                <div className="sidebar-foot">
+          <div className="sidebar-foot-left">
+            <button type="button" className="link" onClick={checkSetup}>
+              Check engine
+            </button>
+            {info && (
+              <span className="mono muted" title={info.engineCommand}>
+                {info.packaged ? "packaged" : "dev"} · {info.platform}
+              </span>
+            )}
+          </div>
+          <div className="theme-switch" aria-label="Theme">
+            {(["system","dark","light"] as Theme[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={theme === t ? "active" : ""}
+                onClick={() => setTheme(t)}
+                title={t === "system" ? "System theme" : t === "dark" ? "Dark theme" : "Light theme"}
+              >
+                {t === "system" ? "System" : t === "dark" ? "Dark" : "Light"}
+              </button>
+            ))}
+          </div>
         </div>
       </aside>
 
@@ -635,14 +650,7 @@ export default function App() {
                 </>
               )}
             </div>
-                        <label className="theme-toggle theme-select" title="Theme">
-              <span>Theme</span>
-              <select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
-                <option value="system">System</option>
-                <option value="dark">Dark</option>
-                <option value="light">Light</option>
-              </select>
-            </label>
+            
           </div>
         </header>
 

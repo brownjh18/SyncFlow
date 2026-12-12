@@ -2674,3 +2674,49 @@ button:hover:not(:disabled) {
   padding: 4px 6px;
   font-size: 12px;
 }
+/* sidebar theme switch */
+.sidebar-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 10px;
+}
+.sidebar-foot-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.theme-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #141414;
+  border: 1px solid rgba(255,255,255,0.08);
+}
+:root[data-theme="light"] .theme-switch {
+  background: #eef1f4;
+  border: 1px solid rgba(0,0,0,0.08);
+}
+.theme-switch button {
+  background: transparent !important;
+  border: none !important;
+  color: var(--muted) !important;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.theme-switch button:hover {
+  color: var(--text) !important;
+  background: rgba(255,255,255,0.05) !important;
+}
+.theme-switch button.active {
+  background: #2f8cff !important;
+  color: #fff !important;
+}
