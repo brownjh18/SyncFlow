@@ -31,7 +31,10 @@ def export(timeline: Timeline, fmt: str, out_path: str | Path) -> Path:
         out = out.with_suffix(default_ext)
     if module_name == "edl":
         return edl.write(timeline, out)
-    return fcpxml.write(timeline, out)
+    # Premiere XML gets connected audio clips; Resolve/FCPXML stays clean because
+    # Resolve handoff places separate audio via the scripting API.
+    include_connected_audio = key in ("premiere", "xml")
+    return fcpxml.write(timeline, out, include_connected_audio=include_connected_audio)
 
 
 def export_all(

@@ -457,12 +457,13 @@ def _place_audio_clips(project, timeline_json: Path) -> None:
     # Ensure there are enough audio tracks.
     existing_audio_tracks = int(_try(timeline, "GetTrackCount", "audio") or 0)
     needed = max((idx for idx, _ in audio_clips), default=1)
-    # We want recorder audio starting at A2 when video has embedded audio? 
-    # Actually A1 may already be occupied by embedded camera audio. Add tracks as needed.
+    # Place recorder/folder audio on a separate track (A2 when A1 carries camera audio).
     target_base = 2 if existing_audio_tracks >= 1 else 1
-    # But be flexible: if only 1 audio track exists, place on track 2 (new).
     while int(_try(timeline, "GetTrackCount", "audio") or 0) < target_base + needed - 1:
-        _try(timeline, "AddTrack", "audio")
+        # Prefer stereo track for recorder/folder audio.
+        added = _try(timeline, "AddTrack", "audio", "stereo")
+        if not added:
+            _try(timeline, "AddTrack", "audio")
 
     # Cache imported media pool items by path.
     pool_cache: dict[str, object] = {}

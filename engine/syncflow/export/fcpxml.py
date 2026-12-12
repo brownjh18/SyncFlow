@@ -107,7 +107,7 @@ def _clip_element(
     return f'        <asset-clip {" ".join(attrs)}/>'
 
 
-def build(timeline: Timeline) -> str:
+def build(timeline: Timeline, *, include_connected_audio: bool = False) -> str:
     """Render the timeline as an FCPXML 1.9 document."""
     fps_num, fps_den = timeline.fps_num, timeline.fps_den
     fps = timeline.fps
@@ -133,11 +133,10 @@ def build(timeline: Timeline) -> str:
     for track in timeline.tracks:
         lane = lane_of[id(track)]
         for clip in track.clips:
-            # Connected audio-only clips (separate recorder/folder tracks) are
-            # unreliable as FCPXML imports in Resolve (can become unlinked/misplaced).
-            # Keep video clips with embedded audio; Resolve handoff places separate
-            # audio tracks via the scripting API.
-            if lane is not None and clip.kind == "audio":
+            # Connected audio-only clips are unreliable in Resolve FCPXML import
+            # (can become unlinked/misaligned). Resolve handoff places them via API.
+            # Premiere XML export can include them.
+            if lane is not None and clip.kind == "audio" and not include_connected_audio:
                 continue
             ref = resources.asset_id(clip, sequence_fd)
             elements.append((clip.record_in, _clip_element(clip, ref, sequence_fd, lane)))
@@ -169,8 +168,8 @@ def build(timeline: Timeline) -> str:
     return doc
 
 
-def write(timeline: Timeline, path: str | Path) -> Path:
+def write(timeline: Timeline, path: str | Path, *, include_connected_audio: bool = False) -> Path:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(build(timeline), encoding="utf-8")
+    p.write_text(build(timeline, include_connected_audio=include_connected_audio), encoding="utf-8")
     return p
