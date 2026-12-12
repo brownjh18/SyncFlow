@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { api, describeFailure, joinPath } from "./api";
 import type { AppInfo, BuildOptions, BuildPayload, MediaItem, PreviewData, Theme } from "./types";
@@ -169,7 +169,7 @@ export default function App() {
   const folderLabel = useMemo(() => {
     if (!folder) return "Import / drag and drop .......";
     const parts = folder.split(/[\\/]/).filter(Boolean);
-    return parts.length <= 2 ? folder : `…\\${parts.slice(-2).join("\\")}`;
+    return parts.length <= 2 ? folder : `â€¦\\${parts.slice(-2).join("\\")}`;
   }, [folder]);
 
   const scanFolder = useCallback(async (dir: string) => {
@@ -206,7 +206,7 @@ export default function App() {
 
   const saveProject = useCallback(async (saveAs: boolean) => {
     if (!result?.files?.fcpxml && !result?.files?.premiere) {
-      setError("Build a timeline first, then save a Resolve/Premiere project file.");
+      setError("Build a timeline first, then save a Resolve/Premiere timeline file.");
       return;
     }
     const base = (name.trim() || result.timeline.name || "timeline").replace(/[\\/:*?"<>|]+/g, "-");
@@ -221,7 +221,7 @@ export default function App() {
         });
     if (saved) {
       setProjectPath(saved);
-      setNotice(`Project saved: ${saved}`);
+      setNotice(`Timeline saved: ${saved}`);
       // Open in default app (Resolve/Premiere) when associated.
       await api.openFolder(saved);
     }
@@ -543,8 +543,8 @@ export default function App() {
                   <button type="button" onClick={() => { setFileMenuOpen(false); if (result?.files?.fcpxml) openResolveSheet(); else setError("Build a timeline first, then export to DaVinci Resolve."); }}>Export to DaVinci Resolve...</button>
                   <button type="button" onClick={() => { setFileMenuOpen(false); const f = result?.files?.premiere; if (f) { void api.reveal(f); setNotice("Premiere XML is ready. In Premiere Pro: File > Import, then select the XML file."); } else { setError("Build a timeline first with Premiere XML output enabled."); } }}>Export to Premiere Pro...</button>
                   <div className="menu-sep" />
-                  <button type="button" onClick={() => { setFileMenuOpen(false); void saveProject(false); }}>Save Project<span>Ctrl+S</span></button>
-                  <button type="button" onClick={() => { setFileMenuOpen(false); void saveProject(true); }}>Save Project As...<span>Ctrl+Shift+S</span></button>
+                  <button type="button" onClick={() => { setFileMenuOpen(false); void saveProject(false); }}>Save Timeline<span>Ctrl+S</span></button>
+                  <button type="button" onClick={() => { setFileMenuOpen(false); void saveProject(true); }}>Save Timeline As...<span>Ctrl+Shift+S</span></button>
                 </div>
               )}
             </div>
@@ -738,7 +738,7 @@ export default function App() {
             </button>
             {info && (
               <span className="mono muted" title={info.engineCommand}>
-                {info.packaged ? "packaged" : "dev"} · {info.platform}
+                {info.packaged ? "packaged" : "dev"} Â· {info.platform}
               </span>
             )}
           </div>
@@ -881,14 +881,14 @@ export default function App() {
                 <div className="card-head">
                   <div>
                     <h2>Timeline ready</h2>
-                    <span className="muted">Export to your editor or save this project.</span>
+                    <span className="muted">Export to your editor or save this timeline.</span>
                   </div>
                   <div className="actions" style={{ marginTop: 0 }}>
                     <button type="button" onClick={() => setExportOpen((v) => !v)}>
                       Export
                     </button>
                     <button type="button" className="secondary" onClick={() => void saveProject(false)}>
-                      Save Project
+                      Save Timeline
                     </button>
                   </div>
                 </div>
@@ -904,7 +904,7 @@ export default function App() {
                       disabled={!result.files.fcpxml}
                     >
                       <strong>DaVinci Resolve</strong>
-                      <span>Send timeline directly to Resolve (creates project or adds timeline).</span>
+                      <span>Send timeline directly to Resolve (new timeline or current timeline).</span>
                     </button>
                     <button
                       type="button"
@@ -1081,9 +1081,9 @@ export default function App() {
                 />
                 <span className="radio-dot" aria-hidden />
                 <span className="resolve-option-copy">
-                  <span className="resolve-option-title">New project</span>
+                  <span className="resolve-option-title">New timeline</span>
                   <span className="resolve-option-hint">
-                    Saves and closes the project that is open, then creates a fresh one.
+                    Creates a fresh Resolve project and imports this timeline.
                   </span>
                 </span>
                 <span className="resolve-option-badge">Default</span>
@@ -1100,16 +1100,16 @@ export default function App() {
                 />
                 <span className="radio-dot" aria-hidden />
                 <span className="resolve-option-copy">
-                  <span className="resolve-option-title">Current project</span>
+                  <span className="resolve-option-title">Current timeline</span>
                   <span className="resolve-option-hint">
-                    Adds a new timeline to the project that is already open.
+                    Adds this timeline to the Resolve project that is already open.
                   </span>
                 </span>
               </label>
             </div>
 
             <label className="sheet-field">
-              <span>{resolveMode === "new" ? "Project name" : "Timeline name"}</span>
+              <span>{resolveMode === "new" ? "Timeline name" : "Timeline name"}</span>
               <input
                 type="text"
                 value={resolveName}
@@ -1125,7 +1125,7 @@ export default function App() {
 
             <p className="sheet-note">
               {resolveMode === "new"
-                ? "Resolve is launched if it is closed. A project that already uses this name gets a date/time suffix."
+                ? "Resolve is launched if it is closed. A new timeline is created (a fresh project is used for a clean import)."
                 : "The open project keeps its existing timelines. If the timeline name is taken, a date/time suffix is added."}
             </p>
 
@@ -1225,7 +1225,7 @@ export default function App() {
                             aria-label={`Remove ${name}`}
                             title="Remove"
                           >
-                            ×
+                            Ã—
                           </button>
                         </div>
                         <div className="clip-tile-body">
@@ -1280,3 +1280,5 @@ export default function App() {
     </div>
   );
 }
+
+
