@@ -20,8 +20,8 @@ import numpy as np
 
 from .ffbin import find_ffmpeg
 
-DEFAULT_SR = 8000
-DEFAULT_WINDOW = 20.0
+DEFAULT_SR = 16000
+DEFAULT_WINDOW = 30.0
 DEFAULT_MAX_OFFSET = 300.0
 _MIN_PEAK_RATIO = 1.5
 
@@ -238,6 +238,72 @@ def _top_peaks(values: np.ndarray, max_lag: int, count: int = 6, min_sep: int = 
     return [float(idx - max_lag) for idx in chosen]
 
 
+
+def _preemphasis(signal: np.ndarray, coeff: float = 0.97) -> np.ndarray:
+    """Boost transients/speech onsets; helps matching across different mics."""
+    if len(signal) < 2:
+        return signal.astype(np.float32, copy=False)
+    y = np.empty_like(signal, dtype=np.float32)
+    y[0] = signal[0]
+    y[1:] = signal[1:] - coeff * signal[:-1]
+    return y
+
+
+def _onset_envelope(signal: np.ndarray, sr: int, frame_ms: float = 40.0, hop_ms: float = 10.0) -> np.ndarray:
+    """Positive energy-onset envelope (good for music beats and speech syllables)."""
+    frame = max(16, int(sr * frame_ms / 1000.0))
+    hop = max(8, int(sr * hop_ms / 1000.0))
+    if len(signal) < frame + hop:
+        x = np.abs(signal.astype(np.float64))
+        if x.size == 0:
+            return np.zeros(0, dtype=np.float32)
+        x /= (x.max() + 1e-12)
+        return x.astype(np.float32)
+    n = 1 + (len(signal) - frame) // hop
+    shape = (n, frame)
+    strides = (signal.strides[0] * hop, signal.strides[0])
+    frames = np.lib.stride_tricks.as_strided(signal[: (n - 1) * hop + frame], shape=shape, strides=strides)
+    energy = np.sqrt(np.mean(frames.astype(np.float64) ** 2, axis=1) + 1e-12)
+    if energy.size >= 3:
+        kernel = np.array([0.25, 0.5, 0.25], dtype=np.float64)
+        energy = np.convolve(energy, kernel, mode="same")
+    onset = np.diff(energy)
+    onset = np.maximum(onset, 0.0)
+    peak = float(onset.max()) if onset.size else 0.0
+    if peak > 1e-12:
+        onset = onset / peak
+    return onset.astype(np.float32)
+
+
+def _pick_windows(signal: np.ndarray, sr: int, window: float, count: int = 4) -> list[tuple[int, int]]:
+    """Pick several energetic windows at different positions (music/speech friendly)."""
+    total = int(window * sr)
+    if len(signal) <= total:
+        return [(0, len(signal))]
+    candidates = 10
+    hop = max(1, (len(signal) - total) // max(1, candidates - 1))
+    scored: list[tuple[float, int]] = []
+    for i in range(candidates):
+        start = min(i * hop, len(signal) - total)
+        chunk = signal[start : start + total]
+        rms = float(np.sqrt(np.mean(np.square(chunk, dtype=np.float64)) + 1e-12))
+        onset = _onset_envelope(chunk, sr)
+        activity = float(np.mean(onset)) if onset.size else 0.0
+        score = rms * (0.7 + 0.3 * activity)
+        scored.append((score, start))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    picked: list[int] = []
+    min_sep = max(int(2 * sr), total // 3)
+    for _score, start in scored:
+        if all(abs(start - p) >= min_sep for p in picked):
+            picked.append(start)
+        if len(picked) >= count:
+            break
+    if not picked:
+        picked = [scored[0][1]]
+    return [(s, total) for s in picked]
+
+
 def align_arrays(
     ref: np.ndarray,
     tgt: np.ndarray,
@@ -247,58 +313,90 @@ def align_arrays(
 ) -> tuple[float, float, float]:
     """Align two PCM arrays.
 
-    A coarse pass runs on a 1 kHz copy (so a long recorder file stays cheap).
-    The strongest few coarse peaks are then verified at full rate with a real
-    normalized correlation, and the best one wins - which matters for music,
-    where repeated phrases create convincing-looking false peaks.
-
-    Returns ``(offset_samples, confidence, peak_ratio)`` where
-    ``offset_samples`` is the index in ``tgt`` that lines up with ``ref[0]``.
-    Negative offsets mean the reference starts before the target does.
+    Uses multi-window GCC-PHAT plus onset-envelope correlation for better
+    speech/music/waveform matching across different microphones/recorders.
+    Returns ``(offset_samples, confidence, peak_ratio)`` where offset is the
+    index in ``tgt`` that lines up with ``ref[0]``.
     """
     if len(ref) < sr // 2 or len(tgt) < sr // 2:
         raise SyncError("clip too short to align (need at least 0.5 s of audio)")
 
     window_samples = min(int(window * sr), len(ref), len(tgt))
-    w0, wlen = _pick_window(ref, sr, window_samples / sr)
-    a = ref[w0 : w0 + wlen]
+    windows = _pick_windows(ref, sr, window_samples / sr, count=4)
 
     max_lag = min(int(max_offset * sr), len(tgt) - 1)
     if max_lag < 1:
         raise SyncError("target too short for the requested offset range")
 
-    factor = 8 if max_offset > 20 else 1
+    # Downsample factor for coarse search (keeps long files fast).
+    factor = 8 if sr >= 16000 else 4
     factor = min(factor, max(1, sr // 1000))
-    coarse_sr = sr // factor
-    a_c = _decimate(a, factor)
-    b_c = _decimate(tgt, factor)
-    coarse_max_lag = min(int(max_offset * coarse_sr), len(b_c) - 1)
-    vals, coarse_max_lag = _correlate(a_c, b_c, coarse_max_lag)
-    if vals.size <= 1:
-        raise SyncError("could not correlate: no usable audio")
 
-    peak_idx = int(np.argmax(np.abs(vals)))
-    peak = float(abs(vals[peak_idx]))
-    floor = float(np.median(np.abs(vals))) or 1e-12
-    peak_ratio = peak / floor
+    # Precompute onset envelopes for music/speech matching.
+    onset_sr = 100  # 10ms hop
+    hop = max(1, sr // onset_sr)
+    ref_onset = _onset_envelope(ref, sr, frame_ms=40.0, hop_ms=1000.0 / onset_sr)
+    tgt_onset = _onset_envelope(tgt, sr, frame_ms=40.0, hop_ms=1000.0 / onset_sr)
+    onset_max_lag = min(int(max_offset * onset_sr), max(0, len(tgt_onset) - 1))
 
-    # Verify each plausible coarse peak against the actual waveforms.
-    best_lag, best_score = 0, -2.0
-    slack = factor + 4
-    for coarse_lag in _top_peaks(vals, coarse_max_lag):
-        centre = int(round(coarse_lag * factor))
-        for delta in range(-slack, slack + 1):
-            candidate = centre + delta
-            if candidate < -(len(a) - 16) or candidate > len(tgt) - 16:
-                continue
-            score = _overlap_score(a, tgt, candidate)
-            if score > best_score:
-                best_lag, best_score = candidate, score
+    best_lag, best_score, best_peak_ratio = 0, -2.0, 0.0
+    best_w0 = windows[0][0]
+
+    for w0, wlen in windows:
+        a = ref[w0 : w0 + wlen]
+        if len(a) < sr // 2:
+            continue
+        a = _preemphasis(a)
+
+        # 1) Waveform GCC-PHAT coarse + fine verify.
+        a_c = _decimate(a, factor)
+        tgt_pe = _preemphasis(tgt)
+        b_c = _decimate(tgt_pe, factor)
+        coarse_sr = sr // factor
+        coarse_max_lag = min(int(max_offset * coarse_sr), len(b_c) - 1)
+        vals, coarse_max_lag = _correlate(a_c, b_c, coarse_max_lag)
+        if vals.size > 1:
+            floor = float(np.median(np.abs(vals))) or 1e-12
+            slack = factor + 6
+            for coarse_lag in _top_peaks(vals, coarse_max_lag, count=8):
+                centre = int(round(coarse_lag * factor))
+                local_peak = float(abs(vals[min(len(vals) - 1, max(0, int(round(coarse_lag + coarse_max_lag))))]))
+                local_ratio = local_peak / floor
+                for delta in range(-slack, slack + 1):
+                    candidate = centre + delta
+                    if candidate < -(len(a) - 16) or candidate > len(tgt) - 16:
+                        continue
+                    score = _overlap_score(a, tgt_pe, candidate)
+                    combined = score + min(0.05, (local_ratio - 1.0) * 0.002)
+                    if combined > best_score:
+                        best_lag, best_score, best_peak_ratio = candidate - w0, score, local_ratio
+                        best_w0 = w0
+
+        # 2) Onset-envelope correlation (robust for music beats/speech rhythms).
+        a_on = ref_onset[max(0, w0 // hop) : max(0, (w0 + wlen) // hop)]
+        if a_on.size >= 20 and tgt_onset.size > a_on.size and onset_max_lag > 0:
+            ov, omax = _correlate(a_on.astype(np.float64), tgt_onset.astype(np.float64), onset_max_lag)
+            if ov.size > 1:
+                ofloor = float(np.median(np.abs(ov))) or 1e-12
+                for coarse_lag in _top_peaks(ov, omax, count=6, min_sep=max(5, onset_sr // 4)):
+                    centre = int(round(coarse_lag * hop))
+                    local_peak = float(abs(ov[min(len(ov) - 1, max(0, int(round(coarse_lag + omax))))]))
+                    local_ratio = local_peak / ofloor
+                    slack2 = hop + 8
+                    for delta in range(-slack2, slack2 + 1):
+                        candidate = centre + delta
+                        if candidate < -(len(a) - 16) or candidate > len(tgt) - 16:
+                            continue
+                        score = _overlap_score(a, tgt_pe, candidate)
+                        combined = score + min(0.05, (local_ratio - 1.0) * 0.003)
+                        if combined > best_score:
+                            best_lag, best_score, best_peak_ratio = candidate - w0, score, max(best_peak_ratio, local_ratio)
+                            best_w0 = w0
 
     if best_score < -1.0:
         raise SyncError("no overlap between the two recordings")
 
-    return best_lag - w0, best_score, peak_ratio
+    return best_lag, best_score, best_peak_ratio
 
 
 def align(
