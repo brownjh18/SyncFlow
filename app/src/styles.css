@@ -2643,3 +2643,25 @@ button:hover:not(:disabled) {
 .clip-block-video { background: #3f78c9 !important; }
 .clip-block-audio { background: #2f9b74 !important; }
 .clip-block-name { font-size: 10px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* light mode timeline fixes */
+:root[data-theme="light"] .timeline {
+  background: #ffffff !important;
+  border: 1px solid rgba(0,0,0,0.08) !important;
+}
+:root[data-theme="light"] .timeline-header {
+  background: #f7f8fa !important;
+  border-bottom: 1px solid rgba(0,0,0,0.08) !important;
+}
+:root[data-theme="light"] .timeline-name { color: #111; }
+:root[data-theme="light"] .track-label {
+  background: #f3f4f6 !important;
+  color: #222 !important;
+}
+:root[data-theme="light"] .track-lane {
+  background: #eef1f4 !important;
+}
+:root[data-theme="light"] .export-option {
+  background: #f7f8fa !important;
+  color: #111 !important;
+}
