@@ -763,65 +763,70 @@ export default function App() {
                 </div>
               )}
 
-              <div className="card">
-                <div className="card-head">
+              <details className="card">
+                <summary className="card-head collapsible-head">
                   <h2>Outputs</h2>
-                  <button type="button" className="link" onClick={() => api.openFolder(outDir ?? "")}>
-                    Open folder
-                  </button>
-                </div>
-                <ul className="file-list">
-                  {Object.entries(result.files).map(([format, file]) => (
-                    <li key={format}>
-                      <span className={`pill pill-${format}`}>{format}</span>
-                      <span className="mono file-name" title={file}>
-                        {file}
+                  <span className="muted">{Object.keys(result.files).length} files</span>
+                </summary>
+                <div className="collapsible-body">
+                  <div className="actions" style={{ marginTop: 0, marginBottom: 10 }}>
+                    <button type="button" className="link" onClick={() => api.openFolder(outDir ?? "")}>
+                      Open folder
+                    </button>
+                  </div>
+                  <ul className="file-list">
+                    {Object.entries(result.files).map(([format, file]) => (
+                      <li key={format}>
+                        <span className={`pill pill-${format}`}>{format}</span>
+                        <span className="mono file-name" title={file}>
+                          {file}
+                        </span>
+                        <button type="button" className="link" onClick={() => api.reveal(file)}>
+                          Reveal
+                        </button>
+                      </li>
+                    ))}
+                    <li>
+                      <span className="pill">json</span>
+                      <span className="mono file-name" title={result.timeline_json}>
+                        {result.timeline_json}
                       </span>
-                      <button type="button" className="link" onClick={() => api.reveal(file)}>
+                      <button type="button" className="link" onClick={() => api.reveal(result.timeline_json)}>
                         Reveal
                       </button>
                     </li>
-                  ))}
-                  <li>
-                    <span className="pill">json</span>
-                    <span className="mono file-name" title={result.timeline_json}>
-                      {result.timeline_json}
-                    </span>
-                    <button type="button" className="link" onClick={() => api.reveal(result.timeline_json)}>
-                      Reveal
+                    <li>
+                      <span className="pill">csv</span>
+                      <span className="mono file-name" title={result.report}>
+                        {result.report}
+                      </span>
+                      <button type="button" className="link" onClick={() => api.reveal(result.report)}>
+                        Reveal
+                      </button>
+                    </li>
+                  </ul>
+                  <div className="actions">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => api.reveal(result.files.fcpxml ?? result.report)}
+                    >
+                      Show FCPXML
                     </button>
-                  </li>
-                  <li>
-                    <span className="pill">csv</span>
-                    <span className="mono file-name" title={result.report}>
-                      {result.report}
-                    </span>
-                    <button type="button" className="link" onClick={() => api.reveal(result.report)}>
-                      Reveal
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        const file = result.files.premiere;
+                        if (file) void api.reveal(file);
+                      }}
+                      disabled={!result.files.premiere}
+                    >
+                      Show Premiere XML
                     </button>
-                  </li>
-                </ul>
-                <div className="actions">
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => api.reveal(result.files.fcpxml ?? result.report)}
-                  >
-                    Show FCPXML
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => {
-                      const file = result.files.premiere;
-                      if (file) void api.reveal(file);
-                    }}
-                    disabled={!result.files.premiere}
-                  >
-                    Show Premiere XML
-                  </button>
+                  </div>
                 </div>
-              </div>
+              </details>
 
               <details className="card">
                 <summary>Harness / engine details</summary>

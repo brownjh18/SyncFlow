@@ -2075,3 +2075,7 @@ details.card[open] summary {
 }
 .about-logo { width: 52px; height: 52px; border-radius: 14px; }
 .about-sheet { max-width: 520px; }
+.collapsible-head { cursor: pointer; list-style: none; }
+.collapsible-head::-webkit-details-marker { display: none; }
+.collapsible-head h2 { display: inline; }
+.collapsible-body { margin-top: 12px; }
