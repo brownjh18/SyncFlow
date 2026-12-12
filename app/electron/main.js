@@ -113,8 +113,11 @@ const THEME_BG = { dark: "#070a12", light: "#e9eefb" };
 
 function findIcon() {
   const candidates = [
+    path.join(__dirname, "..", "public", "syncflow.ico"),
     path.join(__dirname, "..", "public", "icon.png"),
+    path.join(__dirname, "..", "dist", "syncflow.ico"),
     path.join(__dirname, "..", "dist", "icon.png"),
+    path.join(process.resourcesPath || "", "syncflow.ico"),
     path.join(process.resourcesPath || "", "icon.png"),
   ];
   for (const candidate of candidates) {
