@@ -61,7 +61,7 @@ def test_fcpxml_structure():
     assert clips[0].get("offset") == "3600s"
     assert clips[0].get("duration") == "5s"
 
-    # Audio lives on lane -1 and is a connected clip.
+    # Standalone audio lives on lane -1 as a connected clip.
     audio_clip = [c for c in clips if c.get("lane") == "-1"]
     assert len(audio_clip) == 1
 
@@ -96,14 +96,11 @@ def test_fcpxml_sync_lanes_and_offsets():
     tl = build_synced([Pair(video=video, audio=audio, sync=sync, group="g001")], Fraction(25))
     root = ET.fromstring(fcpxml.build(tl))
     spine = root.find("library/event/project/sequence/spine")
-    cam_audio = root.find("library/event/project/sequence/spine/asset-clip[@lane='-1']")
-    rec_audio = root.find("library/event/project/sequence/spine/asset-clip[@lane='-2']")
-    assert cam_audio is not None
-    assert cam_audio.get("srcEnable") == "audio"
+    rec_audio = root.find("library/event/project/sequence/spine/asset-clip[@lane='-1']")
     assert rec_audio is not None
     assert rec_audio.get("start") == "3602s"  # 1-hour origin + 2 s trimmed off the recorder head
     video_clip = [c for c in spine.findall("asset-clip") if c.get("lane") is None][0]
-    assert video_clip.get("srcEnable") == "video"  # camera audio is on its own track
+    assert video_clip.get("srcEnable") is None  # "all" is default; keeps camera audio working
 
 
 def test_edl_structure():

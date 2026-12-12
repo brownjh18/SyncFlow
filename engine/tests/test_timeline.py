@@ -109,14 +109,12 @@ def test_sync_positive_offset_trims_audio_head():
     pair = Pair(video=video, audio=audio, sync=_sync(2.0), group="g001")
     tl = build_synced([pair], FPS)
     v = tl.track("video", 1).clips[0]
-    cam = tl.track("audio", 1).clips[0]
-    rec = tl.track("audio", 2).clips[0]
+    a = tl.track("audio", 1).clips[0]
     assert (v.record_in, v.source_in) == (0, 0)
-    assert (cam.record_in, cam.source_in) == (0, 0)
-    assert cam.src_enable == "audio"
-    assert (rec.record_in, rec.source_in) == (0, 50)  # 2s trimmed from audio head
-    assert rec.duration == 250
-    assert rec.residual_ms == 0.0
+    assert (a.record_in, a.source_in) == (0, 50)  # 2s trimmed from audio head
+    assert a.duration == 250
+    assert a.residual_ms == 0.0
+    assert v.src_enable == "all"
 
 
 def test_sync_negative_offset_trims_video_head():
@@ -125,12 +123,10 @@ def test_sync_negative_offset_trims_video_head():
     pair = Pair(video=video, audio=audio, sync=_sync(-1.2), group="g001")
     tl = build_synced([pair], FPS)
     v = tl.track("video", 1).clips[0]
-    cam = tl.track("audio", 1).clips[0]
-    rec = tl.track("audio", 2).clips[0]
+    a = tl.track("audio", 1).clips[0]
     assert v.source_in == 30  # 1.2s * 25
-    assert cam.source_in == 30
-    assert rec.source_in == 0
-    assert rec.duration == v.duration
+    assert a.source_in == 0
+    assert a.duration == v.duration
 
 
 def test_sync_reports_subframe_residual():
@@ -138,7 +134,7 @@ def test_sync_reports_subframe_residual():
     audio = media("rec.wav", kind="audio", start=-2, duration=30)
     pair = Pair(video=video, audio=audio, sync=_sync(2.013), group="g001")
     tl = build_synced([pair], FPS)
-    assert abs(tl.track("audio", 2).clips[0].residual_ms) > 0.1
+    assert abs(tl.track("audio", 1).clips[0].residual_ms) > 0.1
 
 
 def test_sync_weak_match_adds_warning():

@@ -251,6 +251,7 @@ def build_sorted(
 
     ``mode="sequential"`` butt-joins clips. ``mode="absolute"`` keeps the real
     clock distance between them, clamped by ``gap_cap`` seconds.
+    Overlapping same-time videos get their own video/audio tracks.
     """
     width, height = _guess_sequence_size(videos)
     timeline = _empty_timeline(name, fps, width, height, "sort", source_dir)
@@ -263,27 +264,63 @@ def build_sorted(
     )
     t0 = ordered_all[0].start_epoch if ordered_all else 0.0
 
-    for kind, items in (("video", videos), ("audio", audios)):
-        if not items:
-            continue
-        track = _ensure_track(timeline, kind, 1)
-        cursor = start_frames
-        prev_epoch: float | None = None
-        for info in sorted(
-            (i for i in items if i.start_epoch is not None),
-            key=lambda i: (i.start_epoch, i.path.lower()),
-        ):
-            if mode == "absolute":
-                record = start_frames + _frames(info.start_epoch - t0, fps)
-                if gap_frames is not None and prev_epoch is not None:
-                    record = min(record, cursor + gap_frames)
-                record = max(record, cursor)
-            else:
-                record = cursor
-            clip = _clip_from(info, fps, record)
-            track.clips.append(clip)
-            cursor = clip.record_out
-            prev_epoch = info.start_epoch
+    def _free_track(kind: str, record_in: int, start_index: int = 1) -> Track:
+        tracks = [t for t in timeline.tracks if t.kind == kind and t.index >= start_index]
+        for track in sorted(tracks, key=lambda t: t.index):
+            last = max((c.record_out for c in track.clips), default=-1)
+            if last <= record_in:
+                return track
+        next_index = (max((t.index for t in tracks), default=start_index - 1) + 1)
+        return _ensure_track(timeline, kind, next_index)
+
+    # Place videos; overlapping videos go to new tracks.
+    cursor = start_frames
+    prev_epoch: float | None = None
+    for info in sorted(
+        (i for i in videos if i.start_epoch is not None),
+        key=lambda i: (i.start_epoch, i.path.lower()),
+    ):
+        if mode == "absolute":
+            record = start_frames + _frames(info.start_epoch - t0, fps)
+            if gap_frames is not None and prev_epoch is not None:
+                record = min(record, cursor + gap_frames)
+            record = max(record, cursor)
+        else:
+            record = cursor
+
+        v_track = _free_track("video", record)
+        clip = _clip_from(info, fps, record, src_enable="all")
+        v_track.clips.append(clip)
+
+        cursor = clip.record_out
+        prev_epoch = info.start_epoch
+
+    # Standalone audio files from the selected folder go on their own track(s).
+    cursor = start_frames
+    prev_epoch = None
+    for info in sorted(
+        (i for i in audios if i.start_epoch is not None),
+        key=lambda i: (i.start_epoch, i.path.lower()),
+    ):
+        if mode == "absolute":
+            record = start_frames + _frames(info.start_epoch - t0, fps)
+            if gap_frames is not None and prev_epoch is not None:
+                record = min(record, cursor + gap_frames)
+            record = max(record, cursor)
+        else:
+            record = cursor
+        a_track = _free_track("audio", record, start_index=1)
+        clip = _clip_from(info, fps, record)
+        a_track.clips.append(clip)
+        cursor = clip.record_out
+        prev_epoch = info.start_epoch
+
+    # If there were no videos (audio-only sort), keep audio tracks starting at A1.
+    if not videos and audios:
+        audio_tracks = sorted([t for t in timeline.tracks if t.kind == "audio"], key=lambda t: t.index)
+        for n, track in enumerate(audio_tracks, start=1):
+            track.index = n
+            track.name = f"A{n}"
 
     if not videos and not audios:
         timeline.warnings.append("no media found")
@@ -435,8 +472,7 @@ def build_synced(
     timeline = _empty_timeline(name, fps, width, height, "sync", source_dir)
 
     v_track = _ensure_track(timeline, "video", 1)
-    cam_a_track = _ensure_track(timeline, "audio", 1)
-    rec_a_track = _ensure_track(timeline, "audio", 2)
+    rec_a_track = _ensure_track(timeline, "audio", 1)
 
     cursor = _frames(start, fps)
     for pair in pairs:
@@ -454,29 +490,16 @@ def build_synced(
             else:
                 v_src = max(0, -lag_frames)
 
-        video_has_audio = pair.video.acodec is not None
         video_clip = _clip_from(
             pair.video, fps, cursor, source_in=v_src, group=group,
             confidence=sync.confidence if sync else None,
-            # Keep embedded audio disabled on the video lane when we place it on a
-            # dedicated track, to avoid double playback.
-            src_enable="video" if video_has_audio else "all",
+            # Keep camera audio enabled so it remains usable in Resolve.
+            # If a recorder track exists, it is placed on its own A track.
+            src_enable="all",
         )
         v_track.clips.append(video_clip)
 
         duration = video_clip.duration
-
-        # Camera/video audio on its own track.
-        if video_has_audio:
-            cam_audio = _clip_from(
-                pair.video, fps, cursor, source_in=v_src, duration=duration,
-                group=group, confidence=sync.confidence if sync else None,
-                src_enable="audio",
-            )
-            cam_audio.note = "camera audio"
-            cam_a_track.clips.append(cam_audio)
-
-        # External recorder/folder audio on its own track.
         if pair.audio is not None:
             audio_clip = _clip_from(
                 pair.audio, fps, cursor, source_in=a_src, duration=duration,
@@ -501,14 +524,6 @@ def build_synced(
 
         cursor = video_clip.record_out
 
-    # Drop empty camera-audio track when no clips had embedded audio.
-    if not cam_a_track.clips:
-        timeline.tracks = [t for t in timeline.tracks if not (t.kind == "audio" and t.index == 1 and not t.clips)]
-        # Renumber recorder track to A1 if it's the only audio track.
-        audio_tracks = [t for t in timeline.tracks if t.kind == "audio"]
-        if len(audio_tracks) == 1:
-            audio_tracks[0].index = 1
-            audio_tracks[0].name = "A1"
     if not rec_a_track.clips:
         timeline.tracks = [t for t in timeline.tracks if t is not rec_a_track]
 
