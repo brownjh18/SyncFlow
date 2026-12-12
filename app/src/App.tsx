@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { api, describeFailure, joinPath } from "./api";
-import type { AppInfo, BuildOptions, BuildPayload, MediaItem, SyncFlowProjectData, Theme } from "./types";
+import type { AppInfo, BuildOptions, BuildPayload, MediaItem, Theme } from "./types";
 import { ClipBrowser } from "./components/ClipBrowser";
 import type { ClipView } from "./components/ClipBrowser";
 import { TimelineBar } from "./components/TimelineBar";
@@ -135,65 +135,32 @@ export default function App() {
     void scanFolder(initial);
   }, [scanFolder]);
 
-  const projectData = useCallback((): SyncFlowProjectData => ({
-    version: 1,
-    folder,
-    name,
-    mode,
-    layout,
-    gapCap,
-    maxOffset,
-    pairWindow,
-    reuseAudio,
-    drift,
-    fps,
-    formats,
-    excluded: [...excluded],
-    result,
-  }), [folder, name, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, fps, formats, excluded, result]);
-
   const saveProject = useCallback(async (saveAs: boolean) => {
-    const data = projectData();
-    const suggestedName = (name.trim() || (folder ? folder.split(/[\\/]/).filter(Boolean).pop() : "project") || "project") + ".syncflow.json";
-    const path = !saveAs && projectPath
-      ? await api.projectSave({ path: projectPath, data })
-      : await api.projectSaveAs({ suggestedName, data });
-    if (path) {
-      setProjectPath(path);
-      setNotice(`Project saved: ${path}`);
+    if (!result?.files?.fcpxml && !result?.files?.premiere) {
+      setError("Build a timeline first, then save a Resolve/Premiere project file.");
+      return;
     }
-  }, [projectData, projectPath, name, folder]);
+    const base = (name.trim() || result.timeline.name || "timeline").replace(/[\\/:*?"<>|]+/g, "-");
+    const sourcePath = result.files.fcpxml || result.files.premiere || "";
+    const saved = !saveAs && projectPath
+      ? await api.projectSaveExport({ path: projectPath, sourcePath })
+      : await api.projectSaveExportAs({
+          suggestedName: `${base}.fcpxml`,
+          fcpxmlPath: result.files.fcpxml,
+          premierePath: result.files.premiere,
+          sourcePath,
+        });
+    if (saved) {
+      setProjectPath(saved);
+      setNotice(`Project saved: ${saved}`);
+    }
+  }, [result, projectPath, name]);
 
   const openProject = useCallback(async () => {
     const opened = await api.projectOpen();
     if (!opened) return;
-    const d = opened.data;
-    setProjectPath(opened.path);
-    setFolder(d.folder ?? null);
-    setName(d.name ?? "");
-    setMode(d.mode === "sync" ? "sync" : "sort");
-    setLayout(d.layout === "absolute" ? "absolute" : "sequential");
-    setGapCap(typeof d.gapCap === "number" ? d.gapCap : 5);
-    setMaxOffset(typeof d.maxOffset === "number" ? d.maxOffset : 300);
-    setPairWindow(typeof d.pairWindow === "number" ? d.pairWindow : 3600);
-    setReuseAudio(d.reuseAudio === "yes" || d.reuseAudio === "no" ? d.reuseAudio : "auto");
-    setDrift(Boolean(d.drift));
-    setFps(d.fps || "auto");
-    setFormats(Array.isArray(d.formats) && d.formats.length ? d.formats : ["fcpxml", "premiere", "edl"]);
-    setExcluded(new Set(Array.isArray(d.excluded) ? d.excluded : []));
-    setResult(d.result ?? null);
-    setError(null);
-    setNotice(`Project opened: ${opened.path}`);
-    if (d.folder) {
-      await scanFolder(d.folder);
-      if (d.result) {
-        setResult(d.result);
-        setTab("timeline");
-      }
-    } else {
-      setItems(null);
-    }
-  }, [scanFolder]);
+    setNotice(`Opened: ${opened.path}`);
+  }, []);
 
   const chooseFolder = useCallback(async () => {
     const dir = await api.pickFolder();

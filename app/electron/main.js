@@ -239,31 +239,6 @@ function buildMenu() {
       ],
     },
     {
-      label: "Edit",
-      submenu: [
-        { role: "undo" },
-        { role: "redo" },
-        { type: "separator" },
-        { role: "cut" },
-        { role: "copy" },
-        { role: "paste" },
-        { role: "selectAll" },
-      ],
-    },
-    {
-      label: "View",
-      submenu: [
-        { role: "reload" },
-        { role: "toggleDevTools" },
-        { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
-        { type: "separator" },
-        { role: "togglefullscreen" },
-      ],
-    },
-    {
       label: "About",
       submenu: [
         {
@@ -365,30 +340,48 @@ ipcMain.handle("app:info", () => {
 
 ipcMain.handle("project:open", async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: "Open SyncFlow Project",
-    filters: [{ name: "SyncFlow Project", extensions: ["syncflow.json", "json"] }],
+    title: "Open Project / Timeline",
+    filters: [
+      { name: "Timeline Files", extensions: ["fcpxml", "xml"] },
+      { name: "DaVinci Resolve Timeline", extensions: ["fcpxml"] },
+      { name: "Premiere Pro XML", extensions: ["xml"] },
+    ],
     properties: ["openFile"],
   });
   if (result.canceled || !result.filePaths[0]) return null;
   const filePath = result.filePaths[0];
-  const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
-  return { path: filePath, data };
+  const err = await shell.openPath(filePath);
+  return { path: filePath, error: err || null };
 });
 
-ipcMain.handle("project:save", async (_event, payload) => {
-  const filePath = payload?.path;
-  if (!filePath) return null;
-  fs.writeFileSync(filePath, JSON.stringify(payload.data, null, 2), "utf8");
-  return filePath;
-});
-
-ipcMain.handle("project:saveAs", async (_event, payload) => {
+ipcMain.handle("project:saveExportAs", async (_event, payload) => {
   const result = await dialog.showSaveDialog(mainWindow, {
-    title: "Save SyncFlow Project",
-    defaultPath: payload?.suggestedName || "project.syncflow.json",
-    filters: [{ name: "SyncFlow Project", extensions: ["syncflow.json"] }],
+    title: "Save Project As",
+    defaultPath: payload?.suggestedName || "timeline.fcpxml",
+    filters: [
+      { name: "DaVinci Resolve Timeline (*.fcpxml)", extensions: ["fcpxml"] },
+      { name: "Premiere Pro XML (*.xml)", extensions: ["xml"] },
+    ],
   });
   if (result.canceled || !result.filePath) return null;
-  fs.writeFileSync(result.filePath, JSON.stringify(payload.data, null, 2), "utf8");
-  return result.filePath;
+  const dest = result.filePath;
+  const ext = path.extname(dest).toLowerCase();
+  const source =
+    ext === ".xml"
+      ? payload?.premierePath
+      : payload?.fcpxmlPath || payload?.sourcePath;
+  if (source && fs.existsSync(source)) {
+    fs.copyFileSync(source, dest);
+  } else {
+    return null;
+  }
+  return dest;
+});
+
+ipcMain.handle("project:saveExport", async (_event, payload) => {
+  const dest = payload?.path;
+  const source = payload?.sourcePath;
+  if (!dest || !source || !fs.existsSync(source)) return null;
+  fs.copyFileSync(source, dest);
+  return dest;
 });
