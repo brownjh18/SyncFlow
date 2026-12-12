@@ -562,21 +562,6 @@ export default function App() {
           </span>
         </button>
 
-        <div className="sidebar-actions">
-          <button
-            type="button"
-            className="btn-secondary sidebar-clear"
-            onClick={clearImported}
-            disabled={!folder && !items?.length && droppedPaths.length === 0}
-            title="Clear imported files and reset"
-          >
-            Clear
-          </button>
-          {items && (
-            <span className="muted sidebar-count">{items.length} file{items.length === 1 ? "" : "s"}</span>
-          )}
-        </div>
-
         <div className="group">
           <span className="group-title">Mode</span>
           <div className="segmented">
@@ -720,6 +705,15 @@ export default function App() {
 
         <button className="build" type="button" onClick={build} disabled={!canBuild}>
           {busy === "build" ? "Building..." : "Build timeline"}
+        </button>
+        <button
+          type="button"
+          className="btn-secondary sidebar-clear sidebar-clear-below-build"
+          onClick={clearImported}
+          disabled={!folder && !items?.length && droppedPaths.length === 0}
+          title="Clear imported files and reset"
+        >
+          Clear
         </button>
         {outDir && <p className="hint mono out-dir" title={outDir}>{outDir}</p>}
 

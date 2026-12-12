@@ -2837,3 +2837,39 @@ button:hover:not(:disabled) {
 .sidebar-count {
   font-size: 11px;
 }
+
+/* fix remaining glassy buttons */
+.selection-tools .link,
+.selection-tools button,
+.link {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+.selection-tools .link {
+  background: #242424 !important;
+  border: 1px solid rgba(255,255,255,0.10) !important;
+  color: var(--text) !important;
+}
+.selection-tools .link:hover {
+  background: #2e2e2e !important;
+  border-color: rgba(77,163,255,0.45) !important;
+}
+:root[data-theme="light"] .selection-tools .link {
+  background: #f0f2f5 !important;
+  border: 1px solid rgba(0,0,0,0.10) !important;
+  color: #111 !important;
+}
+:root[data-theme="light"] .selection-tools .link:hover {
+  background: #e7ebf0 !important;
+}
+.sidebar-clear-below-build {
+  width: 100%;
+  margin-top: 8px;
+}
+.import-grid {
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)) !important;
+  gap: 8px !important;
+}
+.import-grid .clip-tile-thumb { height: 84px !important; }
+.import-grid .clip-tile-body { padding: 7px !important; }
