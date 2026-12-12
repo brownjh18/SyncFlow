@@ -1,4 +1,4 @@
-"""Command line interface for the SyncFlow engine.
+﻿"""Command line interface for the SyncFlow engine.
 
 Everything the GUI will eventually call lives here first, so the engine can be
 driven and verified headlessly.
@@ -66,6 +66,10 @@ def _choose_fps(videos, override: str | None) -> Fraction:
     return snap_fps(Counter(rates).most_common(1)[0][0])
 
 
+def _progress(percent: int, stage: str) -> None:
+    msg = json.dumps({"percent": int(percent), "stage": stage}, ensure_ascii=False)
+    print(f"SYNCFLOW_PROGRESS {msg}", file=sys.stderr, flush=True)
+
 def _print_warnings(warnings: list[str]) -> None:
     if not warnings:
         return
@@ -107,6 +111,7 @@ def _write_report(timeline, path: Path) -> Path:
 # --------------------------------------------------------------------------
 
 def cmd_scan(args: argparse.Namespace) -> int:
+    _progress(5, "Scanning media...")
     infos = scan(
         args.directory,
         recursive=not args.non_recursive,
@@ -118,6 +123,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
         return 2
 
     ordered = sort_by_time(infos)
+    _progress(100, "Done")
     if args.json:
         print(json.dumps([i.to_dict() for i in ordered], indent=2, ensure_ascii=False))
         return 0
@@ -207,6 +213,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.WARNING)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
+    _progress(5, "Scanning media...")
 
     infos = scan(args.directory, recursive=not args.non_recursive, workers=args.workers)
 
@@ -231,7 +238,9 @@ def cmd_build(args: argparse.Namespace) -> int:
     name = args.name or f"{Path(args.directory).name or 'timeline'} {args.mode}"
 
     print(f"scan: {len(videos)} video, {len(audios)} audio  |  fps {float(fps):g}", file=sys.stderr)
+    _progress(35, "Analyzing clips...")
 
+    _progress(45, "Building timeline...")
     if args.mode == "sort":
         timeline = build_sorted(
             videos,
@@ -276,13 +285,16 @@ def cmd_build(args: argparse.Namespace) -> int:
             drift=drift,
         )
 
+    _progress(75, "Writing timeline files...")
     json_path = out_dir / "timeline.json"
     timeline.save(json_path)
 
     formats = args.format or ["fcpxml", "premiere", "edl"]
     written = export_all(timeline, out_dir, formats)
+    _progress(95, "Finalizing...")
     report = _write_report(timeline, out_dir / "report.csv")
 
+    _progress(100, "Done")
     if args.json:
         print(
             json.dumps(
@@ -353,7 +365,9 @@ def cmd_export(args: argparse.Namespace) -> int:
 def cmd_import_resolve(args: argparse.Namespace) -> int:
     from .export import resolve_api
 
+    _progress(10, "Opening DaVinci Resolve...")
     try:
+        _progress(35, "Importing timeline...")
         name = resolve_api.import_fcpxml(
             args.file,
             args.name,
@@ -365,6 +379,7 @@ def cmd_import_resolve(args: argparse.Namespace) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    _progress(100, "Done")
     print(f"imported timeline: {name}")
     return 0
 
@@ -538,3 +553,7 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+
+

@@ -1,4 +1,4 @@
-"use strict";
+﻿"use strict";
 
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
@@ -30,4 +30,10 @@ contextBridge.exposeInMainWorld("syncflow", {
     ipcRenderer.on("menu:action", listener);
     return () => ipcRenderer.removeListener("menu:action", listener);
   },
+  onProgress: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on("engine:progress", listener);
+    return () => ipcRenderer.removeListener("engine:progress", listener);
+  },
 });
+

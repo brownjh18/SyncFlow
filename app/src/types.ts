@@ -119,6 +119,12 @@ export interface AppInfo {
 
 export type Theme = "light" | "dark" | "system";
 
+export interface ProgressPayload {
+  op: string;
+  percent: number;
+  stage?: string;
+}
+
 export interface SyncFlowApi {
   pickFolder(): Promise<string | null>;
   scan(dir: string): Promise<EngineResult<MediaItem[]>>;
@@ -147,6 +153,7 @@ export interface SyncFlowApi {
   projectSaveExport(payload: { path: string; sourcePath: string }): Promise<string | null>;
   projectSaveExportAs(payload: { suggestedName?: string; fcpxmlPath?: string; premierePath?: string; sourcePath?: string }): Promise<string | null>;
   onMenuAction(handler: (payload: { action: string; payload?: unknown }) => void): () => void;
+  onProgress(handler: (payload: ProgressPayload) => void): () => void;
 }
 
 declare global {

@@ -45,6 +45,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<"scan" | "build" | null>(null);
+  const [progress, setProgress] = useState<{ op: string; percent: number; stage: string } | null>(null);
   const [tab, setTab] = useState<Tab>("clips");
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [diagnostics, setDiagnostics] = useState<string | null>(null);
@@ -116,6 +117,17 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [resolveOpen, resolving]);
 
+  useEffect(() => {
+    if (!api.onProgress) return;
+    return api.onProgress((p) => {
+      setProgress({
+        op: String(p.op || ""),
+        percent: Math.max(0, Math.min(100, Number(p.percent) || 0)),
+        stage: String(p.stage || ""),
+      });
+    });
+  }, []);
+
   const outDir = folder ? joinPath(folder, "_syncflow") : null;
 
   const droppedPathsKey = useMemo(
@@ -174,6 +186,7 @@ export default function App() {
 
   const scanFolder = useCallback(async (dir: string, onlyPaths?: string[] | null) => {
     setBusy("scan");
+    setProgress({ op: "scan", percent: 0, stage: "Starting scan..." });
     setError(null);
     setNotice(null);
     setResult(null);
@@ -200,6 +213,7 @@ export default function App() {
       setError(String(err));
     } finally {
       setBusy(null);
+      setProgress(null);
     }
   }, []);
 
@@ -354,6 +368,7 @@ export default function App() {
 
     // Multiple parent folders: scan each and merge.
     setBusy("scan");
+    setProgress({ op: "scan", percent: 0, stage: "Scanning dropped files..." });
     setError(null);
     setNotice(null);
     setResult(null);
@@ -377,6 +392,7 @@ export default function App() {
       setError(String(err));
     } finally {
       setBusy(null);
+      setProgress(null);
     }
   }, [droppedPaths, scanFolder]);
 
@@ -414,6 +430,7 @@ export default function App() {
       exclude: [...excluded],
     };
     setBusy("build");
+    setProgress({ op: "build", percent: 0, stage: "Starting build..." });
     setError(null);
     setNotice(null);
     try {
@@ -428,6 +445,7 @@ export default function App() {
       setError(String(err));
     } finally {
       setBusy(null);
+      setProgress(null);
     }
   }, [folder, mode, layout, gapCap, maxOffset, pairWindow, reuseAudio, drift, fps, formats, name, excluded]);
 
@@ -450,6 +468,7 @@ export default function App() {
         : `Adding a new timeline to the open DaVinci Resolve project...`,
     );
     setResolving(true);
+    setProgress({ op: "export", percent: 0, stage: "Starting Resolve export..." });
     try {
       const response = await api.importResolve(
         resolveMode === "new"
@@ -472,6 +491,7 @@ export default function App() {
       setError(String(err));
     } finally {
       setResolving(false);
+      setProgress(null);
     }
   }, [result, resolving, resolveMode, resolveName]);
 
@@ -870,10 +890,24 @@ export default function App() {
           </div>
         )}
 
-        {busy === "scan" && <div className="working">Scanning and probing media...</div>}
-        {busy === "build" && (
-          <div className="working">
-            {mode === "sync" ? "Decoding audio and matching waveforms..." : "Building timeline..."}
+        {(busy || resolving) && (
+          <div className="working progress-card">
+            <div className="progress-top">
+              <span>
+                {progress?.stage ||
+                  (busy === "scan"
+                    ? "Scanning and probing media..."
+                    : busy === "build"
+                      ? mode === "sync"
+                        ? "Decoding audio and matching waveforms..."
+                        : "Building timeline..."
+                      : "Sending to DaVinci Resolve...")}
+              </span>
+              <span className="mono">{Math.round(progress?.percent ?? 0)}%</span>
+            </div>
+            <div className="progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress?.percent ?? 0)}>
+              <div className="progress-fill" style={{ width: `${Math.max(0, Math.min(100, progress?.percent ?? 0))}%` }} />
+            </div>
           </div>
         )}
 
@@ -1341,5 +1375,6 @@ export default function App() {
     </div>
   );
 }
+
 
 

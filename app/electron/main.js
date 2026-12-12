@@ -1,4 +1,4 @@
-"use strict";
+﻿"use strict";
 
 const { app, BrowserWindow, dialog, ipcMain, shell, Menu, nativeTheme } = require("electron");
 const { spawn } = require("node:child_process");
@@ -39,7 +39,9 @@ function findEngine() {
   return { command: process.platform === "win32" ? "python" : "python3", prefix: ["-m", "syncflow"] };
 }
 
-function runEngine(args) {
+function runEngine(args, opts = {}) {
+  const sender = opts.sender || null;
+  const op = opts.op || "";
   const { command, prefix } = findEngine();
   return new Promise((resolve) => {
     let child;
@@ -61,8 +63,24 @@ function runEngine(args) {
 
     let stdout = "";
     let stderr = "";
+    let stderrBuf = "";
+    const emitProgress = (payload) => {
+      if (!sender || sender.isDestroyed()) return;
+      sender.send("engine:progress", { op, ...payload });
+    };
     child.stdout.on("data", (chunk) => (stdout += chunk.toString("utf8")));
-    child.stderr.on("data", (chunk) => (stderr += chunk.toString("utf8")));
+    child.stderr.on("data", (chunk) => {
+      const text = chunk.toString("utf8");
+      stderr += text;
+      stderrBuf += text;
+      const lines = stderrBuf.split(/\r?\n/);
+      stderrBuf = lines.pop() || "";
+      for (const line of lines) {
+        const m = line.match(/^SYNCFLOW_PROGRESS\s+(\{.*\})\s*$/);
+        if (!m) continue;
+        try { emitProgress(JSON.parse(m[1])); } catch {}
+      }
+    });
     child.on("error", (error) => {
       resolve({
         ok: false,
@@ -73,6 +91,10 @@ function runEngine(args) {
       });
     });
     child.on("close", (code) => {
+      const m = stderrBuf.match(/^SYNCFLOW_PROGRESS\s+(\{.*\})\s*$/);
+      if (m) { try { emitProgress(JSON.parse(m[1])); } catch {} }
+      const m = stderrBuf.match(/^SYNCFLOW_PROGRESS\s+(\{.*\})\s*$/);
+      if (m) { try { emitProgress(JSON.parse(m[1])); } catch {} }
       const text = stdout.trim();
       let data = null;
       if (text.startsWith("{") || text.startsWith("[")) {
@@ -293,8 +315,8 @@ ipcMain.handle("dialog:folder", async () => {
   return result.canceled ? null : result.filePaths[0];
 });
 
-ipcMain.handle("engine:scan", (_event, dir) => runEngine(["scan", dir, "--json"]));
-ipcMain.handle("engine:build", (_event, options) => runEngine(buildArgs(options)));
+ipcMain.handle("engine:scan", (event, dir) => runEngine(["scan", dir, "--json"], { sender: event.sender, op: "scan" }));
+ipcMain.handle("engine:build", (event, options) => runEngine(buildArgs(options), { sender: event.sender, op: "build" }));
 ipcMain.handle("engine:sync", (_event, payload) =>
   runEngine([
     "sync",
@@ -305,15 +327,18 @@ ipcMain.handle("engine:sync", (_event, payload) =>
     String(payload.maxOffset ?? 300),
   ]),
 );
-ipcMain.handle("engine:importResolve", (_event, payload) =>
-  runEngine([
-    "import-resolve",
-    payload.file,
-    ...(payload.name ? ["--name", payload.name] : []),
-    ...(payload.project ? ["--project", payload.project] : []),
-    ...(payload.sameProject ? ["--same-project"] : []),
-    ...(payload.timelineJson ? ["--timeline-json", payload.timelineJson] : []),
-  ]),
+ipcMain.handle("engine:importResolve", (event, payload) =>
+  runEngine(
+    [
+      "import-resolve",
+      payload.file,
+      ...(payload.name ? ["--name", payload.name] : []),
+      ...(payload.project ? ["--project", payload.project] : []),
+      ...(payload.sameProject ? ["--same-project"] : []),
+      ...(payload.timelineJson ? ["--timeline-json", payload.timelineJson] : []),
+    ],
+    { sender: event.sender, op: "export" },
+  ),
 );
 ipcMain.handle("engine:preview", (_event, target) =>
   runEngine(["preview", target, "--json", "--buckets", "160", "--width", "480"]),
@@ -443,3 +468,5 @@ ipcMain.handle("project:saveExport", async (_event, payload) => {
   fs.copyFileSync(source, dest);
   return dest;
 });
+
+
