@@ -2504,3 +2504,142 @@ details.card[open] summary {
 .clip-block {
   border-radius: 7px !important;
 }
+
+/* no-glass redesign for timeline/export/buttons */
+button, .btn-primary, .btn-secondary, .folder-pick, .segmented, .segmented button, .link {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+button {
+  background: #2a2a2a;
+  border: 1px solid rgba(255,255,255,0.1);
+  color: var(--text);
+  border-radius: 8px;
+}
+button:hover:not(:disabled) {
+  background: #333;
+}
+:root[data-theme="light"] button {
+  background: #f3f4f6;
+  border: 1px solid rgba(0,0,0,0.1);
+  color: #111;
+}
+.btn-primary, .build {
+  background: #2f8cff !important;
+  border: 1px solid #2f8cff !important;
+  color: #fff !important;
+}
+.btn-primary:hover:not(:disabled), .build:hover:not(:disabled) {
+  background: #4aa0ff !important;
+}
+.btn-secondary {
+  background: #2a2a2a !important;
+  color: var(--text) !important;
+  border: 1px solid rgba(255,255,255,0.1) !important;
+}
+:root[data-theme="light"] .btn-secondary {
+  background: #f3f4f6 !important;
+  color: #111 !important;
+  border: 1px solid rgba(0,0,0,0.1) !important;
+}
+.folder-pick {
+  background: #1a1a1a !important;
+}
+.folder-pick:hover {
+  background: #222 !important;
+}
+.segmented {
+  background: #161616 !important;
+  border: 1px solid rgba(255,255,255,0.08) !important;
+}
+.segmented button {
+  background: transparent !important;
+  border: none !important;
+}
+.segmented button.active {
+  background: #2f8cff !important;
+  color: #fff !important;
+}
+:root[data-theme="light"] .segmented { background: #eceff3 !important; }
+:root[data-theme="light"] .segmented button.active { background: #2f8cff !important; color:#fff !important; }
+
+.export-bar .card-head {
+  align-items: center;
+}
+.export-options {
+  margin-top: 14px;
+}
+.export-option {
+  background: #141414 !important;
+  border: 1px solid rgba(255,255,255,0.1) !important;
+  border-radius: 10px !important;
+}
+.export-option:hover:not(:disabled) {
+  background: #1c1c1c !important;
+  border-color: rgba(77,163,255,0.5) !important;
+}
+:root[data-theme="light"] .export-option {
+  background: #f7f8fa !important;
+  border: 1px solid rgba(0,0,0,0.1) !important;
+}
+
+/* timeline section */
+.timeline {
+  background: #181818 !important;
+  border: 1px solid rgba(255,255,255,0.08) !important;
+  overflow: hidden;
+}
+.timeline-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  background: #1d1d1d;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+.timeline-name { font-size: 15px; font-weight: 700; color: var(--text); }
+.timeline-meta { color: var(--muted); font-size: 11px; margin-left: 10px; }
+.timeline-body { padding: 14px 16px 16px; }
+.ruler { margin-bottom: 10px; }
+.track-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0,1fr) 40px;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.track-label {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #141414;
+  border: 1px solid rgba(255,255,255,0.08);
+  text-align: center;
+}
+:root[data-theme="light"] .track-label { background: #f3f4f6; border-color: rgba(0,0,0,0.08); }
+.track-lane {
+  position: relative;
+  height: 42px;
+  border-radius: 8px;
+  background: #101010 !important;
+  border: 1px solid rgba(255,255,255,0.08) !important;
+  overflow: hidden;
+}
+:root[data-theme="light"] .track-lane { background: #eef1f4 !important; border-color: rgba(0,0,0,0.08) !important; }
+.track-count { color: var(--muted); font-size: 11px; text-align: right; }
+.clip-block {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 6px !important;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.12);
+  box-shadow: none !important;
+}
+.clip-block-video { background: #3f78c9 !important; }
+.clip-block-audio { background: #2f9b74 !important; }
+.clip-block-name { font-size: 10px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
