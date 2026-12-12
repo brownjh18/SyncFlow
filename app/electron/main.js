@@ -252,6 +252,9 @@ function buildMenu() {
 }
 
 app.setName("SyncFlow");
+if (process.platform === "win32") {
+  app.setAppUserModelId("com.syncflow.app");
+}
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(buildMenu());
@@ -316,9 +319,37 @@ ipcMain.handle("shell:reveal", (_event, target) => {
   shell.showItemInFolder(target);
   return true;
 });
+async function openInNle(target) {
+  const ext = path.extname(String(target || "")).toLowerCase();
+  if (ext === ".fcpxml") {
+    // Use Resolve scripting import for reliable "open/import into Resolve".
+    const result = await runEngine(["import-resolve", String(target)]);
+    if (result.ok) return "";
+    // fallback: just open the file
+    return shell.openPath(target);
+  }
+  if (ext === ".xml") {
+    const premiereCandidates = [
+      "C:\\Program Files\\Adobe\\Adobe Premiere Pro 2025\\Adobe Premiere Pro.exe",
+      "C:\\Program Files\\Adobe\\Adobe Premiere Pro 2024\\Adobe Premiere Pro.exe",
+      "C:\\Program Files\\Adobe\\Adobe Premiere Pro 2023\\Adobe Premiere Pro.exe",
+      "C:\\Program Files\\Adobe\\Adobe Premiere Pro 2022\\Adobe Premiere Pro.exe",
+    ];
+    for (const p of premiereCandidates) {
+      if (fs.existsSync(p)) {
+        try {
+          spawn(p, [target], { detached: true, stdio: "ignore" }).unref();
+          return "";
+        } catch { /* fall back */ }
+      }
+    }
+    return shell.openPath(target);
+  }
+  return shell.openPath(target);
+}
+
 ipcMain.handle("shell:openFolder", async (_event, target) => {
-  const error = await shell.openPath(target);
-  return error;
+  return openInNle(target);
 });
 
 ipcMain.handle("app:setTheme", (_event, theme) => {
@@ -350,7 +381,7 @@ ipcMain.handle("project:open", async () => {
   });
   if (result.canceled || !result.filePaths[0]) return null;
   const filePath = result.filePaths[0];
-  const err = await shell.openPath(filePath);
+  const err = await openInNle(filePath);
   return { path: filePath, error: err || null };
 });
 
