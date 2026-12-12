@@ -1355,6 +1355,7 @@ export default function App() {
             </div>
             <footer className="sheet-foot">
               <button type="button" className="btn-secondary" onClick={() => { setDroppedPaths([]); setDroppedPreviews(new Map()); setImportOpen(false); }}>Cancel</button>
+              <button type="button" className="btn-secondary" onClick={async () => { const dir = await api.pickFolder(); if (!dir) return; const alreadyImported = new Set((itemsRef.current ?? []).map((i) => i.path.toLowerCase())); if (alreadyImported.has(dir.toLowerCase())) { setNotice("That folder/file is already imported."); return; } setDroppedPaths((prev) => prev.some((x) => x.path.toLowerCase() === dir.toLowerCase()) ? prev : [...prev, { path: dir, kind: "directory" }]); }}>Add folder...</button>
               <button type="button" className="btn-primary" onClick={() => void importDropped()} disabled={droppedPaths.length === 0}>Import</button>
             </footer>
           </section>
