@@ -153,6 +153,8 @@ export default function App() {
     if (saved) {
       setProjectPath(saved);
       setNotice(`Project saved: ${saved}`);
+      // Open in default app (Resolve/Premiere) when associated.
+      await api.openFolder(saved);
     }
   }, [result, projectPath, name]);
 
