@@ -268,16 +268,7 @@ function buildMenu() {
       submenu: [
         {
           label: "About SyncFlow",
-          click: () => {
-            dialog.showMessageBox(mainWindow, {
-              type: "info",
-              title: "About SyncFlow",
-              message: "SyncFlow",
-              detail:
-                "SyncFlow sorts and syncs media into timelines for DaVinci Resolve and Premiere Pro.\n\nVersion: 0.1.0",
-              buttons: ["OK"],
-            });
-          },
+          click: () => sendMenu("about"),
         },
       ],
     },

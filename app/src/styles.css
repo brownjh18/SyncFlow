@@ -2073,3 +2073,5 @@ details.card[open] summary {
   color: var(--muted);
   line-height: 1.4;
 }
+.about-logo { width: 52px; height: 52px; border-radius: 14px; }
+.about-sheet { max-width: 520px; }

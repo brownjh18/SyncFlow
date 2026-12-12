@@ -50,6 +50,7 @@ export default function App() {
   const [resolveMode, setResolveMode] = useState<"new" | "current">("new");
   const [resolveName, setResolveName] = useState("");
   const [projectPath, setProjectPath] = useState<string | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   const [mode, setMode] = useState<"sort" | "sync">("sort");
   const [layout, setLayout] = useState<"sequential" | "absolute">("sequential");
@@ -324,6 +325,7 @@ export default function App() {
       }
       if (action === "save-project") void saveProject(false);
       if (action === "save-project-as") void saveProject(true);
+      if (action === "about") setAboutOpen(true);
     });
   }, [chooseFolder, openResolveSheet, result, saveProject]);
 
@@ -995,6 +997,36 @@ export default function App() {
               >
                 {resolving ? "Sending..." : "Send to Resolve"}
               </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {aboutOpen && (
+        <div className="sheet-backdrop" onMouseDown={() => setAboutOpen(false)}>
+          <section className="sheet about-sheet" role="dialog" aria-modal="true" aria-labelledby="about-title" onMouseDown={(e) => e.stopPropagation()}>
+            <button type="button" className="sheet-close" onClick={() => setAboutOpen(false)} aria-label="Close">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+            <header className="sheet-head">
+              <img className="brand-logo about-logo" src={logoUrl} alt="SyncFlow logo" />
+              <div>
+                <h2 id="about-title">SyncFlow</h2>
+                <p>Version 0.1.0</p>
+              </div>
+            </header>
+            <p className="sheet-note" style={{ marginTop: 0 }}>
+              SyncFlow sorts camera and recorder media by capture time, syncs by waveform, and exports timelines for DaVinci Resolve and Premiere Pro.
+            </p>
+            <ul className="file-list" style={{ marginTop: 12 }}>
+              <li><span className="pill">Export</span><span className="file-name">DaVinci Resolve (Send to Resolve) and Premiere Pro XML</span></li>
+              <li><span className="pill">Sync</span><span className="file-name">Waveform-based alignment with confidence reporting</span></li>
+              <li><span className="pill">Sort</span><span className="file-name">Capture-time ordering with overlap-aware tracks</span></li>
+            </ul>
+            <footer className="sheet-foot">
+              <button type="button" className="btn-primary" onClick={() => setAboutOpen(false)}>Close</button>
             </footer>
           </section>
         </div>
