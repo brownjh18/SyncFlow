@@ -2099,3 +2099,58 @@ details.card[open] summary {
 .sidebar-group[open] > summary.group-title::before {
   transform: rotate(45deg);
 }
+/* App top bar */
+.app { flex-direction: column; }
+.app-body { display: flex; flex: 1; min-height: 0; }
+.appbar {
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  -webkit-app-region: drag;
+}
+.appbar-left { display: flex; align-items: center; gap: 10px; }
+.appbar-logo { width: 30px; height: 30px; border-radius: 8px; }
+.appbar-name { font-weight: 700; font-size: 15px; display: block; line-height: 1.1; }
+.appbar-sub { font-size: 11px; color: var(--muted); display: block; }
+.appbar-right { display: flex; align-items: center; gap: 8px; -webkit-app-region: no-drag; }
+.menu-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text);
+  padding: 8px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.menu-btn:hover { background: var(--panel-2); border-color: var(--line); }
+.menu-wrap { position: relative; }
+.menu-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 220px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(0,0,0,.25);
+  padding: 6px;
+  z-index: 50;
+}
+.menu-popover button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  padding: 9px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.menu-popover button:hover { background: var(--panel-2); }
+.menu-popover hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }

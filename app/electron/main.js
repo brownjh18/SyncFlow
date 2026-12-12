@@ -261,7 +261,7 @@ if (process.platform === "win32") {
 }
 
 app.whenReady().then(() => {
-  Menu.setApplicationMenu(buildMenu());
+  Menu.setApplicationMenu(null);
   nativeTheme.themeSource = "system";
   createWindow();
 

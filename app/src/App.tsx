@@ -51,6 +51,7 @@ export default function App() {
   const [resolveName, setResolveName] = useState("");
   const [projectPath, setProjectPath] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
 
   const [mode, setMode] = useState<"sort" | "sync">("sort");
   const [layout, setLayout] = useState<"sequential" | "absolute">("sequential");
@@ -378,14 +379,33 @@ export default function App() {
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
     >
-      <aside className="sidebar">
-        <div className="brand">
-          <img className="brand-logo" src={logoUrl} alt="SyncFlow logo" />
-          <div>
-            <h1>SyncFlow</h1>
-            <p>timestamp sort + waveform sync</p>
+      <header className="appbar">
+        <div className="appbar-left">
+          <img className="appbar-logo" src={logoUrl} alt="SyncFlow logo" />
+          <div className="appbar-title">
+            <span className="appbar-name">SyncFlow</span>
+            <span className="appbar-sub">Timeline sync for Resolve & Premiere</span>
           </div>
         </div>
+        <div className="appbar-right">
+          <div className="menu-wrap">
+            <button type="button" className="menu-btn" onClick={() => setFileMenuOpen((v) => !v)}>File</button>
+            {fileMenuOpen && (
+              <div className="menu-popover" onMouseLeave={() => setFileMenuOpen(false)}>
+                <button type="button" onClick={() => { setFileMenuOpen(false); void chooseFolder(); }}>Import...</button>
+                <button type="button" onClick={() => { setFileMenuOpen(false); if (result?.files?.fcpxml) openResolveSheet(); else setError("Build a timeline first, then export to DaVinci Resolve."); }}>Export to DaVinci Resolve...</button>
+                <button type="button" onClick={() => { setFileMenuOpen(false); const f = result?.files?.premiere; if (f) { void api.openFolder(f); setNotice("Premiere XML is ready. In Premiere Pro: File > Import, then select the XML file."); } else { setError("Build a timeline first with Premiere XML output enabled."); } }}>Export to Premiere Pro...</button>
+                <hr />
+                <button type="button" onClick={() => { setFileMenuOpen(false); void saveProject(false); }}>Save Project</button>
+                <button type="button" onClick={() => { setFileMenuOpen(false); void saveProject(true); }}>Save Project As...</button>
+              </div>
+            )}
+          </div>
+          <button type="button" className="menu-btn" onClick={() => setAboutOpen(true)}>About</button>
+        </div>
+      </header>
+      <div className="app-body" onClick={() => setFileMenuOpen(false)}>
+      <aside className="sidebar">
 
         <button className="folder-pick" onClick={chooseFolder} type="button">
           <span className="folder-icon" aria-hidden>
@@ -853,6 +873,7 @@ export default function App() {
           )}
         </div>
       </main>
+      </div>
 
       {resolveOpen && (
         <div
