@@ -465,44 +465,46 @@ export default function App() {
             )}
           </div>
         ) : (
-          <div className="group">
-            <span className="group-title">Sync</span>
-            <label className="field">
-              <span>Search range (s)</span>
-              <input
-                type="number"
-                min={5}
-                step={10}
-                value={maxOffset}
-                onChange={(event) => setMaxOffset(Number(event.target.value))}
-              />
-            </label>
-            <label className="field">
-              <span>Pair window (s)</span>
-              <input
-                type="number"
-                min={0}
-                step={60}
-                value={pairWindow}
-                onChange={(event) => setPairWindow(Number(event.target.value))}
-              />
-            </label>
-            <label className="field">
-              <span>Reuse recorder</span>
-              <select
-                value={reuseAudio}
-                onChange={(event) => setReuseAudio(event.target.value as "auto" | "yes" | "no")}
-              >
-                <option value="auto">Auto</option>
-                <option value="yes">Yes - one take, many cameras</option>
-                <option value="no">No - one per clip</option>
-              </select>
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={drift} onChange={(event) => setDrift(event.target.checked)} />
-              <span>Measure clock drift (slower)</span>
-            </label>
-          </div>
+          <details className="group sidebar-group">
+            <summary className="group-title">Sync</summary>
+            <div className="group-body">
+              <label className="field">
+                <span>Search range (s)</span>
+                <input
+                  type="number"
+                  min={5}
+                  step={10}
+                  value={maxOffset}
+                  onChange={(event) => setMaxOffset(Number(event.target.value))}
+                />
+              </label>
+              <label className="field">
+                <span>Pair window (s)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={60}
+                  value={pairWindow}
+                  onChange={(event) => setPairWindow(Number(event.target.value))}
+                />
+              </label>
+              <label className="field">
+                <span>Reuse recorder</span>
+                <select
+                  value={reuseAudio}
+                  onChange={(event) => setReuseAudio(event.target.value as "auto" | "yes" | "no")}
+                >
+                  <option value="auto">Auto</option>
+                  <option value="yes">Yes - one take, many cameras</option>
+                  <option value="no">No - one per clip</option>
+                </select>
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={drift} onChange={(event) => setDrift(event.target.checked)} />
+                <span>Measure clock drift (slower)</span>
+              </label>
+            </div>
+          </details>
         )}
 
         <div className="group">
@@ -527,22 +529,24 @@ export default function App() {
           </label>
         </div>
 
-        <div className="group">
-          <span className="group-title">Outputs</span>
-          {FORMATS.map((format) => (
-            <label key={format.id} className="check check-format">
-              <input
-                type="checkbox"
-                checked={formats.includes(format.id)}
-                onChange={() => toggleFormat(format.id)}
-              />
-              <span>
-                {format.label}
-                <em>{format.hint}</em>
-              </span>
-            </label>
-          ))}
-        </div>
+        <details className="group sidebar-group">
+          <summary className="group-title">Outputs</summary>
+          <div className="group-body">
+            {FORMATS.map((format) => (
+              <label key={format.id} className="check check-format">
+                <input
+                  type="checkbox"
+                  checked={formats.includes(format.id)}
+                  onChange={() => toggleFormat(format.id)}
+                />
+                <span>
+                  {format.label}
+                  <em>{format.hint}</em>
+                </span>
+              </label>
+            ))}
+          </div>
+        </details>
 
         <button className="build" type="button" onClick={build} disabled={!canBuild}>
           {busy === "build" ? "Building..." : "Build timeline"}
@@ -765,70 +769,65 @@ export default function App() {
                 </div>
               )}
 
-              <details className="card">
-                <summary className="card-head collapsible-head">
+              <div className="card">
+                <div className="card-head">
                   <h2>Outputs</h2>
-                  <span className="muted">{Object.keys(result.files).length} files</span>
-                </summary>
-                <div className="collapsible-body">
-                  <div className="actions" style={{ marginTop: 0, marginBottom: 10 }}>
-                    <button type="button" className="link" onClick={() => api.openFolder(outDir ?? "")}>
-                      Open folder
-                    </button>
-                  </div>
-                  <ul className="file-list">
-                    {Object.entries(result.files).map(([format, file]) => (
-                      <li key={format}>
-                        <span className={`pill pill-${format}`}>{format}</span>
-                        <span className="mono file-name" title={file}>
-                          {file}
-                        </span>
-                        <button type="button" className="link" onClick={() => api.reveal(file)}>
-                          Reveal
-                        </button>
-                      </li>
-                    ))}
-                    <li>
-                      <span className="pill">json</span>
-                      <span className="mono file-name" title={result.timeline_json}>
-                        {result.timeline_json}
-                      </span>
-                      <button type="button" className="link" onClick={() => api.reveal(result.timeline_json)}>
-                        Reveal
-                      </button>
-                    </li>
-                    <li>
-                      <span className="pill">csv</span>
-                      <span className="mono file-name" title={result.report}>
-                        {result.report}
-                      </span>
-                      <button type="button" className="link" onClick={() => api.reveal(result.report)}>
-                        Reveal
-                      </button>
-                    </li>
-                  </ul>
-                  <div className="actions">
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => api.reveal(result.files.fcpxml ?? result.report)}
-                    >
-                      Show FCPXML
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => {
-                        const file = result.files.premiere;
-                        if (file) void api.reveal(file);
-                      }}
-                      disabled={!result.files.premiere}
-                    >
-                      Show Premiere XML
-                    </button>
-                  </div>
+                  <button type="button" className="link" onClick={() => api.openFolder(outDir ?? "")}>
+                    Open folder
+                  </button>
                 </div>
-              </details>
+                <ul className="file-list">
+                  {Object.entries(result.files).map(([format, file]) => (
+                    <li key={format}>
+                      <span className={`pill pill-${format}`}>{format}</span>
+                      <span className="mono file-name" title={file}>
+                        {file}
+                      </span>
+                      <button type="button" className="link" onClick={() => api.reveal(file)}>
+                        Reveal
+                      </button>
+                    </li>
+                  ))}
+                  <li>
+                    <span className="pill">json</span>
+                    <span className="mono file-name" title={result.timeline_json}>
+                      {result.timeline_json}
+                    </span>
+                    <button type="button" className="link" onClick={() => api.reveal(result.timeline_json)}>
+                      Reveal
+                    </button>
+                  </li>
+                  <li>
+                    <span className="pill">csv</span>
+                    <span className="mono file-name" title={result.report}>
+                      {result.report}
+                    </span>
+                    <button type="button" className="link" onClick={() => api.reveal(result.report)}>
+                      Reveal
+                    </button>
+                  </li>
+                </ul>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => api.reveal(result.files.fcpxml ?? result.report)}
+                  >
+                    Show FCPXML
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      const file = result.files.premiere;
+                      if (file) void api.reveal(file);
+                    }}
+                    disabled={!result.files.premiere}
+                  >
+                    Show Premiere XML
+                  </button>
+                </div>
+              </div>
 
               <details className="card">
                 <summary>Harness / engine details</summary>

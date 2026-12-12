@@ -2079,3 +2079,6 @@ details.card[open] summary {
 .collapsible-head::-webkit-details-marker { display: none; }
 .collapsible-head h2 { display: inline; }
 .collapsible-body { margin-top: 12px; }
+.sidebar-group > summary.group-title { cursor: pointer; list-style: none; display: block; }
+.sidebar-group > summary.group-title::-webkit-details-marker { display: none; }
+.sidebar-group > .group-body { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }

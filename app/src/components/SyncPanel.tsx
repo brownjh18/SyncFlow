@@ -41,55 +41,53 @@ export function SyncPanel({ timeline }: { timeline: Timeline }) {
   const fps = timeline.fps || 25;
 
   return (
-    <details className="card">
-      <summary className="card-head collapsible-head">
+    <div className="card">
+      <div className="card-head">
         <h2>Waveform matches</h2>
         <span className="muted">{pairs.length} pair(s)</span>
-      </summary>
-      <div className="collapsible-body">
-        <table className="sync-table">
-          <thead>
-            <tr>
-              <th>Camera</th>
-              <th>Recorder</th>
-              <th className="col-num">Offset</th>
-              <th>Confidence</th>
-              <th className="col-num">Residual</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pairs.map((pair) => {
-              const offset =
-                pair.video && pair.audio ? pairOffsetSeconds(pair.audio, pair.video, fps) : null;
-              return (
-                <tr key={pair.group}>
-                  <td className="mono" title={pair.video?.path}>
-                    {pair.video?.name ?? "-"}
-                  </td>
-                  <td className="mono" title={pair.audio?.path}>
-                    {pair.audio?.name ?? <span className="muted">no match</span>}
-                  </td>
-                  <td className="col-num mono">
-                    {offset === null ? "-" : `${offset >= 0 ? "+" : ""}${offset.toFixed(3)}s`}
-                  </td>
-                  <td>
-                    <Confidence value={pair.audio?.confidence ?? null} />
-                  </td>
-                  <td className="col-num mono">
-                    {pair.audio && Math.abs(pair.audio.residual_ms) >= 0.05
-                      ? `${pair.audio.residual_ms > 0 ? "+" : ""}${pair.audio.residual_ms.toFixed(1)}ms`
-                      : "-"}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <p className="hint">
-          Offset is how far into the recorder the camera clip begins. A positive value means the recorder
-          started earlier, so its head was trimmed.
-        </p>
       </div>
-    </details>
+      <table className="sync-table">
+        <thead>
+          <tr>
+            <th>Camera</th>
+            <th>Recorder</th>
+            <th className="col-num">Offset</th>
+            <th>Confidence</th>
+            <th className="col-num">Residual</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pairs.map((pair) => {
+            const offset =
+              pair.video && pair.audio ? pairOffsetSeconds(pair.audio, pair.video, fps) : null;
+            return (
+              <tr key={pair.group}>
+                <td className="mono" title={pair.video?.path}>
+                  {pair.video?.name ?? "-"}
+                </td>
+                <td className="mono" title={pair.audio?.path}>
+                  {pair.audio?.name ?? <span className="muted">no match</span>}
+                </td>
+                <td className="col-num mono">
+                  {offset === null ? "-" : `${offset >= 0 ? "+" : ""}${offset.toFixed(3)}s`}
+                </td>
+                <td>
+                  <Confidence value={pair.audio?.confidence ?? null} />
+                </td>
+                <td className="col-num mono">
+                  {pair.audio && Math.abs(pair.audio.residual_ms) >= 0.05
+                    ? `${pair.audio.residual_ms > 0 ? "+" : ""}${pair.audio.residual_ms.toFixed(1)}ms`
+                    : "-"}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="hint">
+        Offset is how far into the recorder the camera clip begins. A positive value means the recorder
+        started earlier, so its head was trimmed.
+      </p>
+    </div>
   );
 }
