@@ -64,6 +64,8 @@ export default function App() {
   const [droppedPreviews, setDroppedPreviews] = useState<Map<string, { status: "loading" | "ready" | "error"; data?: PreviewData }>>(new Map());
   const droppedPreviewsRef = useRef(droppedPreviews);
   droppedPreviewsRef.current = droppedPreviews;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
 
   const [mode, setMode] = useState<"sort" | "sync">("sort");
@@ -247,9 +249,21 @@ export default function App() {
       if (p) paths.push(p);
     }
     if (paths.length === 0) return;
+
+    const alreadyImported = new Set((itemsRef.current ?? []).map((i) => i.path));
+    const fresh = paths.filter((p) => !alreadyImported.has(p));
+    const skipped = paths.length - fresh.length;
+    if (fresh.length === 0) {
+      setNotice("Those files are already imported.");
+      return;
+    }
+    if (skipped > 0) {
+      setNotice(`${skipped} file${skipped === 1 ? "" : "s"} already imported (skipped).`);
+    }
+
     setDroppedPaths((prev) => {
       const next = [...prev];
-      for (const p of paths) {
+      for (const p of fresh) {
         if (!next.some((x) => x.path === p)) next.push({ path: p, kind: "unknown" });
       }
       return next;
@@ -258,7 +272,7 @@ export default function App() {
     // Resolve kinds asynchronously for nicer tiles.
     void (async () => {
       const resolved = await Promise.all(
-        paths.map(async (p) => {
+        fresh.map(async (p) => {
           try {
             const k = await api.pathKind(p);
             return { path: p, kind: (k === "directory" ? "directory" : "file") as "file" | "directory" };
