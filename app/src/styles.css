@@ -2374,3 +2374,133 @@ details.card[open] summary {
 .timeline, .card, .empty-state {
   border-radius: 12px !important;
 }
+
+/* left side rounded features */
+.sidebar .group,
+.sidebar .folder-pick {
+  border-radius: 12px !important;
+}
+
+/* selection buttons */
+.selection-tools {
+  gap: 8px !important;
+  flex-wrap: wrap;
+}
+.selection-tools .link {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(255,255,255,0.04);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 11px;
+}
+.selection-tools .link:hover {
+  background: rgba(77,163,255,0.14);
+  border-color: rgba(77,163,255,0.35);
+  color: var(--text);
+}
+:root[data-theme="light"] .selection-tools .link {
+  background: #fff;
+}
+
+/* clip tiles redesign */
+.clip-tile {
+  background: #1a1a1a !important;
+  border: 1px solid rgba(255,255,255,0.08) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+.clip-tile:hover {
+  transform: translateY(-2px);
+  border-color: rgba(77,163,255,0.45) !important;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.28) !important;
+}
+:root[data-theme="light"] .clip-tile {
+  background: #fff !important;
+  border: 1px solid rgba(0,0,0,0.08) !important;
+}
+.clip-tile-thumb {
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+.clip-tile-thumb-video {
+  background: linear-gradient(180deg, #2a2f38 0%, #171a20 100%) !important;
+}
+.clip-tile-thumb-audio {
+  background: linear-gradient(180deg, #1f2a26 0%, #141a18 100%) !important;
+}
+.clip-tile-kind {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  background: rgba(0,0,0,0.45);
+  color: #fff;
+}
+.clip-tile-duration {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 3;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  background: rgba(0,0,0,0.55);
+  color: #fff;
+}
+.clip-tile-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.clip-tile-body {
+  padding: 10px 10px 11px !important;
+  gap: 4px;
+}
+.clip-tile-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.clip-tile-line {
+  font-size: 10px;
+  color: var(--muted);
+}
+.clip-tile-off-label {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 3;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 9px;
+  font-weight: 700;
+  background: rgba(0,0,0,0.6);
+  color: #fff;
+}
+
+/* timeline page polish */
+.timeline {
+  border-radius: 12px !important;
+}
+.timeline-header {
+  padding: 14px 16px !important;
+}
+.track-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+.clip-block {
+  border-radius: 7px !important;
+}
