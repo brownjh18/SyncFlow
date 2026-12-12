@@ -56,9 +56,52 @@ function TrackRow({ track, fps, total }: { track: Track; fps: number; total: num
   );
 }
 
+function withEmbeddedAudioTracks(timeline: Timeline): Track[] {
+  const tracks = timeline.tracks.map((track) => ({ ...track, clips: [...track.clips] }));
+  const hasAudioClips = tracks.some((t) => t.kind === "audio" && t.clips.length > 0);
+  const videoTracks = tracks.filter((t) => t.kind === "video");
+
+  // If the model already includes explicit camera-audio tracks, don't synthesize.
+  const explicitCamAudio = tracks.some(
+    (t) => t.kind === "audio" && t.clips.some((c) => c.note === "camera audio" || c.src_enable === "audio"),
+  );
+  if (explicitCamAudio) return tracks;
+
+  const extra: Track[] = [];
+  for (const vTrack of videoTracks) {
+    const embedded = vTrack.clips.filter((c) => c.has_audio && c.src_enable !== "video");
+    if (embedded.length === 0) continue;
+    extra.push({
+      kind: "audio",
+      name: hasAudioClips ? `A${vTrack.index} cam` : `A${vTrack.index}`,
+      index: vTrack.index,
+      clips: embedded.map((clip) => ({
+        ...clip,
+        id: `${clip.id}-cam`,
+        kind: "audio" as const,
+        src_enable: "audio" as const,
+        note: clip.note || "camera audio",
+      })),
+    });
+  }
+
+  if (extra.length === 0) return tracks;
+  const video = tracks.filter((t) => t.kind === "video");
+  const audio = tracks.filter((t) => t.kind === "audio");
+  // Show camera-audio tracks near their video, then recorder/folder audio tracks.
+  const mergedAudio = [...extra, ...audio].sort((a, b) => a.index - b.index || a.name.localeCompare(b.name));
+  // Re-label for clarity.
+  mergedAudio.forEach((track, i) => {
+    if (track.name.endsWith(" cam")) return;
+    if (mergedAudio.length > 1) track.name = track.name.startsWith("A") ? track.name : `A${i + 1}`;
+  });
+  return [...video, ...mergedAudio];
+}
+
 export function TimelineBar({ timeline }: { timeline: Timeline }) {
   const fps = timeline.fps || 25;
   const total = Math.max(timeline.duration_frames, 1);
+  const tracks = withEmbeddedAudioTracks(timeline);
 
   return (
     <div className="timeline">
@@ -75,8 +118,8 @@ export function TimelineBar({ timeline }: { timeline: Timeline }) {
 
       <div className="timeline-body">
         <Ruler total={total} fps={fps} />
-        {timeline.tracks.map((track) => (
-          <TrackRow key={`${track.kind}${track.index}`} track={track} fps={fps} total={total} />
+        {tracks.map((track) => (
+          <TrackRow key={`${track.kind}${track.index}-${track.name}`} track={track} fps={fps} total={total} />
         ))}
       </div>
     </div>
