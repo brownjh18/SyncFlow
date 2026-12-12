@@ -59,6 +59,8 @@ export default function App() {
   const [resolveName, setResolveName] = useState("");
   const [projectPath, setProjectPath] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [droppedPaths, setDroppedPaths] = useState<string[]>([]);
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
 
   const [mode, setMode] = useState<"sort" | "sync">("sort");
@@ -186,24 +188,50 @@ export default function App() {
     await scanFolder(dir);
   }, [scanFolder]);
 
+  const addDroppedFiles = useCallback((fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const paths: string[] = [];
+    for (let i = 0; i < fileList.length; i++) {
+      const p = api.pathForFile(fileList[i]);
+      if (p) paths.push(p);
+    }
+    if (paths.length === 0) return;
+    setDroppedPaths((prev) => {
+      const next = [...prev];
+      for (const p of paths) if (!next.includes(p)) next.push(p);
+      return next;
+    });
+    setImportOpen(true);
+  }, []);
+
   const onDrop = useCallback(
     async (event: ReactDragEvent) => {
       event.preventDefault();
       setDragging(false);
-      const file = event.dataTransfer.files?.[0];
-      if (!file) return;
-      const dropped = api.pathForFile(file);
-      if (!dropped) return;
-      const kind = await api.pathKind(dropped);
-      const dir =
-        kind === "directory" ? dropped : dropped.replace(/[\\/][^\\/]*$/, "");
-      if (!dir) return;
-      setFolder(dir);
-      setName("");
-      await scanFolder(dir);
+      addDroppedFiles(event.dataTransfer.files);
     },
-    [scanFolder],
+    [addDroppedFiles],
   );
+
+  const importDropped = useCallback(async () => {
+    if (droppedPaths.length === 0) return;
+    // Prefer a dropped directory; otherwise use parent folder of first file.
+    let dir: string | null = null;
+    for (const p of droppedPaths) {
+      const kind = await api.pathKind(p);
+      if (kind === "directory") { dir = p; break; }
+    }
+    if (!dir) {
+      const first = droppedPaths[0];
+      dir = first.replace(/[\\/][^\\/]*$/, "");
+    }
+    if (!dir) return;
+    setImportOpen(false);
+    setDroppedPaths([]);
+    setFolder(dir);
+    setName("");
+    await scanFolder(dir);
+  }, [droppedPaths, scanFolder]);
 
   const build = useCallback(async () => {
     if (!folder || formats.length === 0) return;
@@ -1007,6 +1035,46 @@ export default function App() {
               >
                 {resolving ? "Sending..." : "Send to Resolve"}
               </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {importOpen && (
+        <div className="sheet-backdrop" onMouseDown={() => setImportOpen(false)}>
+          <section className="sheet import-sheet" role="dialog" aria-modal="true" aria-labelledby="import-title" onMouseDown={(e) => e.stopPropagation()}>
+            <button type="button" className="sheet-close" onClick={() => { setImportOpen(false); }} aria-label="Close">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+            <header className="sheet-head">
+              <div>
+                <h2 id="import-title">Import media</h2>
+                <p>Drop folders or files here. You can add more before importing.</p>
+              </div>
+            </header>
+            <div
+              className="import-dropzone"
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onDrop={(e) => { e.preventDefault(); e.stopPropagation(); addDroppedFiles(e.dataTransfer.files); }}
+            >
+              {droppedPaths.length === 0 ? (
+                <p className="muted">Drop files or folders here</p>
+              ) : (
+                <ul className="import-list">
+                  {droppedPaths.map((p) => (
+                    <li key={p}>
+                      <span className="mono file-name" title={p}>{p}</span>
+                      <button type="button" className="link" onClick={() => setDroppedPaths((prev) => prev.filter((x) => x !== p))}>Remove</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <footer className="sheet-foot">
+              <button type="button" className="btn-secondary" onClick={() => { setDroppedPaths([]); setImportOpen(false); }}>Cancel</button>
+              <button type="button" className="btn-primary" onClick={() => void importDropped()} disabled={droppedPaths.length === 0}>Import</button>
             </footer>
           </section>
         </div>
