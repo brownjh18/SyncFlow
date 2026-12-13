@@ -273,47 +273,48 @@ def build_sorted(
         next_index = (max((t.index for t in tracks), default=start_index - 1) + 1)
         return _ensure_track(timeline, kind, next_index)
 
-    # Place videos; overlapping videos go to new tracks.
+    # Place videos; align by capture timestamp so same-time recordings stack on V1/V2/V3...
     cursor = start_frames
     prev_epoch: float | None = None
     for info in sorted(
         (i for i in videos if i.start_epoch is not None),
         key=lambda i: (i.start_epoch, i.path.lower()),
     ):
-        if mode == "absolute":
-            record = start_frames + _frames(info.start_epoch - t0, fps)
-            if gap_frames is not None and prev_epoch is not None:
-                record = min(record, cursor + gap_frames)
-            record = max(record, cursor)
-        else:
-            record = cursor
+        record = start_frames + _frames(info.start_epoch - t0, fps)
+        if gap_frames is not None and prev_epoch is not None:
+            # In sequential mode remove dead air; in absolute mode cap long gaps.
+            max_gap = gap_frames if mode == "absolute" else 0
+            if record > cursor + max_gap:
+                record = cursor + max_gap
+        if record < 0:
+            record = 0
 
         v_track = _free_track("video", record)
         # Keep embedded camera audio enabled (same as normal Resolve import).
         clip = _clip_from(info, fps, record, src_enable="all")
         v_track.clips.append(clip)
 
-        cursor = clip.record_out
+        cursor = max(cursor, clip.record_out)
         prev_epoch = info.start_epoch
 
-    # Standalone audio files from the selected folder go on their own track(s).
+    # Standalone audio files from the selected folder go on their own track(s), timestamp-aligned.
     cursor = start_frames
     prev_epoch = None
     for info in sorted(
         (i for i in audios if i.start_epoch is not None),
         key=lambda i: (i.start_epoch, i.path.lower()),
     ):
-        if mode == "absolute":
-            record = start_frames + _frames(info.start_epoch - t0, fps)
-            if gap_frames is not None and prev_epoch is not None:
-                record = min(record, cursor + gap_frames)
-            record = max(record, cursor)
-        else:
-            record = cursor
+        record = start_frames + _frames(info.start_epoch - t0, fps)
+        if gap_frames is not None and prev_epoch is not None:
+            max_gap = gap_frames if mode == "absolute" else 0
+            if record > cursor + max_gap:
+                record = cursor + max_gap
+        if record < 0:
+            record = 0
         a_track = _free_track("audio", record, start_index=1)
         clip = _clip_from(info, fps, record)
         a_track.clips.append(clip)
-        cursor = clip.record_out
+        cursor = max(cursor, clip.record_out)
         prev_epoch = info.start_epoch
 
     # If there were no videos (audio-only sort), keep audio tracks starting at A1.
@@ -467,65 +468,135 @@ def build_synced(
     source_dir: str = "",
     drift: dict[str, float] | None = None,
 ) -> Timeline:
-    """Build a two-track timeline where audio is waveform-aligned to picture."""
+    """Build a timeline where audio is waveform-aligned to picture.
+
+    Videos are placed at waveform-aligned positions (stacking on V1/V2/V3 when
+    they overlap in time). Matched recorder audio is placed on A tracks aligned
+    to the same timeline.
+    """
     videos = [p.video for p in pairs]
     width, height = _guess_sequence_size(videos)
     timeline = _empty_timeline(name, fps, width, height, "sync", source_dir)
+    start_frames = _frames(start, fps)
 
-    v_track = _ensure_track(timeline, "video", 1)
-    rec_a_track = _ensure_track(timeline, "audio", 1)
+    def _free_track(kind: str, record_in: int, start_index: int = 1) -> Track:
+        tracks = [t for t in timeline.tracks if t.kind == kind and t.index >= start_index]
+        for track in sorted(tracks, key=lambda t: t.index):
+            last = max((c.record_out for c in track.clips), default=-1)
+            if last <= record_in:
+                return track
+        next_index = (max((t.index for t in tracks), default=start_index - 1) + 1)
+        return _ensure_track(timeline, kind, next_index)
 
-    cursor = _frames(start, fps)
+    # Determine timeline positions.
+    has_sync = any(p.sync is not None and p.audio is not None for p in pairs)
+    audio_paths = {p.audio.path for p in pairs if p.audio is not None}
+    shared_audio = len(audio_paths) == 1
+
+    # Shared recorder audio: align all videos by waveform offsets to that audio.
+    min_video_offset = 0
+    if has_sync and shared_audio:
+        offsets = []
+        for p in pairs:
+            if p.sync is not None and p.audio is not None:
+                offsets.append(_frames(p.sync.offset, fps))
+        if offsets:
+            min_video_offset = min(0, min(offsets))
+
+    audio_base = start_frames + (-min_video_offset)
+    placed_audio: dict[str, int] = {}
+    cursor = start_frames
+
     for pair in pairs:
         group = pair.group or uuid.uuid4().hex[:8]
         sync = pair.sync
 
-        v_src = 0
-        a_src = 0
-        residual_ms = 0.0
-        if sync is not None and pair.audio is not None:
+        if sync is not None and pair.audio is not None and shared_audio:
             lag_frames = _frames(sync.offset, fps)
             residual_ms = (sync.offset - lag_frames / float(fps)) * 1000.0
+            v_record = max(0, audio_base + lag_frames)
+
+            v_track = _free_track("video", v_record)
+            video_clip = _clip_from(
+                pair.video, fps, v_record, source_in=0, group=group,
+                confidence=sync.confidence, src_enable="all",
+            )
+            v_track.clips.append(video_clip)
+
+            a_path = pair.audio.path
+            if a_path not in placed_audio:
+                a_record = audio_base
+                a_track = _free_track("audio", a_record, start_index=1)
+                a_clip = _clip_from(
+                    pair.audio, fps, a_record, source_in=0, duration=None,
+                    group=group, confidence=sync.confidence, residual_ms=residual_ms,
+                )
+                if not sync.ok:
+                    a_clip.note = "low sync confidence - verify by ear"
+                    timeline.warnings.append(
+                        f"{pair.video.name}: weak waveform match (r={sync.confidence:.2f})"
+                    )
+                a_track.clips.append(a_clip)
+                placed_audio[a_path] = a_record
+            elif not sync.ok:
+                timeline.warnings.append(
+                    f"{pair.video.name}: weak waveform match (r={sync.confidence:.2f})"
+                )
+
+            if drift:
+                ppm = drift.get(pair.audio.path, 0.0)
+                if abs(ppm) > 50:
+                    timeline.warnings.append(
+                        f"{pair.audio.name}: clock drift ~{ppm:+.0f} ppm; long takes may slip"
+                    )
+            cursor = max(cursor, video_clip.record_out)
+
+        elif sync is not None and pair.audio is not None:
+            # Different audio per video: align each pair, place sequentially but keep overlap-safe tracks.
+            lag_frames = _frames(sync.offset, fps)
+            residual_ms = (sync.offset - lag_frames / float(fps)) * 1000.0
+            v_src = 0
+            a_src = 0
             if sync.offset >= 0:
                 a_src = max(0, lag_frames)
             else:
                 v_src = max(0, -lag_frames)
 
-        # Keep camera audio embedded/enabled on the video clip (normal Resolve import).
-        video_clip = _clip_from(
-            pair.video, fps, cursor, source_in=v_src, group=group,
-            confidence=sync.confidence if sync else None,
-            src_enable="all",
-        )
-        v_track.clips.append(video_clip)
-
-        duration = video_clip.duration
-        if pair.audio is not None:
-            # Add selected/folder recorder audio on its own track, synced to the video.
-            audio_clip = _clip_from(
-                pair.audio, fps, cursor, source_in=a_src, duration=duration,
-                group=group, confidence=sync.confidence if sync else None,
-                residual_ms=residual_ms,
+            v_track = _free_track("video", cursor)
+            video_clip = _clip_from(
+                pair.video, fps, cursor, source_in=v_src, group=group,
+                confidence=sync.confidence, src_enable="all",
             )
-            if audio_clip.note == "" and sync is not None and not sync.ok:
-                audio_clip.note = "low sync confidence - verify by ear"
+            v_track.clips.append(video_clip)
+
+            a_track = _free_track("audio", cursor, start_index=1)
+            a_clip = _clip_from(
+                pair.audio, fps, cursor, source_in=a_src, duration=video_clip.duration,
+                group=group, confidence=sync.confidence, residual_ms=residual_ms,
+            )
+            if not sync.ok:
+                a_clip.note = "low sync confidence - verify by ear"
                 timeline.warnings.append(
                     f"{pair.video.name}: weak waveform match (r={sync.confidence:.2f})"
                 )
-            rec_a_track.clips.append(audio_clip)
-        elif not any("no audio" in w for w in timeline.warnings):
-            timeline.warnings.append(f"{pair.video.name}: no matching audio found")
+            a_track.clips.append(a_clip)
+            cursor = max(cursor, video_clip.record_out)
 
-        if drift and pair.audio is not None:
-            ppm = drift.get(pair.audio.path, 0.0)
-            if abs(ppm) > 50:  # ~>2 frames/hour; worth surfacing
-                timeline.warnings.append(
-                    f"{pair.audio.name}: clock drift ~{ppm:+.0f} ppm; long takes may slip"
-                )
+        else:
+            # No sync/audio match: place sequentially on a free track.
+            v_track = _free_track("video", cursor)
+            video_clip = _clip_from(
+                pair.video, fps, cursor, source_in=0, group=group,
+                confidence=sync.confidence if sync else None,
+                src_enable="all",
+            )
+            v_track.clips.append(video_clip)
+            if pair.audio is None and not any("no audio" in w for w in timeline.warnings):
+                timeline.warnings.append(f"{pair.video.name}: no matching audio found")
+            cursor = max(cursor, video_clip.record_out)
 
-        cursor = video_clip.record_out
-
-    if not rec_a_track.clips:
-        timeline.tracks = [t for t in timeline.tracks if t is not rec_a_track]
+    # Remove empty audio tracks (shouldn't happen, but safe)
+    timeline.tracks = [t for t in timeline.tracks if not (t.kind == "audio" and len(t.clips) == 0)]
 
     return timeline
+
