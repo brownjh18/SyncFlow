@@ -173,9 +173,12 @@ def pathurl(path: str | Path) -> str:
     """Absolute file path as an FCPXML ``media-rep`` URL."""
     p = Path(path).resolve()
     posix = p.as_posix()
-    if not posix.startswith("/"):
+    # Windows drive paths become /D:/... from as_posix(); file:///D:/... is valid.
+    if re.match(r"^[A-Za-z]:", posix):
         posix = "/" + posix
-    return "file://localhost" + quote(posix, safe="/:")
+    elif not posix.startswith("/"):
+        posix = "/" + posix
+    return "file://" + quote(posix, safe="/:")
 
 
 def xml_escape(text: str) -> str:
