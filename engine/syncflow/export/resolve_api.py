@@ -357,12 +357,15 @@ def _new_project(project_manager, base_name: str | None):
 def _import_timeline(project_manager, project, path: Path, base_name: str | None) -> str:
     """Import the FCPXML into ``project`` under a unique timeline name."""
     timeline_name = _unique_timeline_name(project, base_name, path.stem)
-    options = {"timelineName": timeline_name}
+    option_variants = [
+        {"timelineName": timeline_name},
+        {"timelineName": timeline_name, "importSourceClips": True},
+        {"timelineName": timeline_name, "importSourceClips": False},
+        {},
+    ]
     errors: list[str] = []
     skip: set[str] = set()
 
-    # Resolve 20/21 exposes this on MediaPool; some older scripting builds exposed
-    # it on ProjectManager. Try both and surface the real failure.
     def _targets() -> list[tuple[str, object]]:
         found: list[tuple[str, object]] = []
         pool = _try(project, "GetMediaPool")
@@ -372,57 +375,66 @@ def _import_timeline(project_manager, project, path: Path, base_name: str | None
             found.append(("ProjectManager", project_manager))
         return found
 
-    before = _timeline_names(project)
-    for attempt in range(3):
-        for label, obj in _targets():
-            if label in skip:
-                continue
-            timeline, err = _attempt(obj, "ImportTimelineFromFile", str(path), options)
-            if timeline is not None:
-                return str(_try(timeline, "GetName") or timeline_name)
+    def _check_new_timeline(before: list[str]) -> str | None:
+        after = _timeline_names(project)
+        new_names = [name for name in after if name not in before]
+        if new_names:
+            return new_names[-1]
+        # Sometimes Resolve imports but keeps/uses the requested name.
+        current = _try(project, "GetCurrentTimeline")
+        current_name = str(_try(current, "GetName") or "") if current else ""
+        if current_name and current_name not in before:
+            return current_name
+        return None
 
-            if err is not None:
-                errors.append(f"{label}.ImportTimelineFromFile: {err}")
-                if "does not expose" in str(err):
-                    skip.add(label)
-                continue
-
-            # Resolve can return None while it is busy/modal/settling. Give it a
-            # moment, then re-check before burning another import attempt.
-            time.sleep(0.6)
-            after = _timeline_names(project)
-            new_names = [name for name in after if name not in before]
-            if new_names:
-                return new_names[-1]
-            errors.append(f"{label}.ImportTimelineFromFile returned no timeline (attempt {attempt + 1})")
-
-        if attempt < 2:
-            time.sleep(0.6)
-
-    # Last resort: some builds accept the import without an options dict.
-    media_pool = _try(project, "GetMediaPool")
-    if media_pool is not None and "MediaPool" not in skip:
+    # Try multiple option shapes; Resolve versions vary.
+    for options in option_variants:
         before = _timeline_names(project)
-        timeline, err = _attempt(media_pool, "ImportTimelineFromFile", str(path))
-        if timeline is not None:
-            _try(timeline, "SetName", timeline_name)
-            return str(_try(timeline, "GetName") or timeline_name)
-        if err is None:
-            time.sleep(0.6)
-            new_names = [name for name in _timeline_names(project) if name not in before]
-            if new_names:
-                return new_names[-1]
-            errors.append("MediaPool.ImportTimelineFromFile (no options) returned no timeline")
-        else:
-            errors.append(f"MediaPool.ImportTimelineFromFile (no options): {err}")
+        for attempt in range(2):
+            for label, obj in _targets():
+                if label in skip:
+                    continue
+                args = [str(path), options] if options else [str(path)]
+                timeline, err = _attempt(obj, "ImportTimelineFromFile", *args)
+                if timeline is not None:
+                    name = str(_try(timeline, "GetName") or timeline_name)
+                    # If imported without name option, rename for clarity.
+                    if not options.get("timelineName"):
+                        _try(timeline, "SetName", timeline_name)
+                        name = str(_try(timeline, "GetName") or timeline_name)
+                    return name
+
+                if err is not None:
+                    errors.append(f"{label}.ImportTimelineFromFile({('opts' if options else 'no-opts')}): {err}")
+                    if "does not expose" in str(err):
+                        skip.add(label)
+                    continue
+
+                # Resolve can return None while busy/modal/settling. Re-check.
+                time.sleep(0.8)
+                new_name = _check_new_timeline(before)
+                if new_name:
+                    return new_name
+                errors.append(f"{label}.ImportTimelineFromFile({('opts' if options else 'no-opts')}) returned no timeline (attempt {attempt + 1})")
+
+            if attempt < 1:
+                time.sleep(0.8)
 
     project_name = str(_try(project, "GetName") or "")
-    detail = f" ({'; '.join(errors)})" if errors else ""
+    # Keep the most relevant errors (avoid huge message).
+    compact = []
+    seen = set()
+    for e in errors:
+        if e in seen:
+            continue
+        seen.add(e)
+        compact.append(e)
+    detail = f" ({'; '.join(compact[-8:])})" if compact else ""
     raise RuntimeError(
         "Resolve refused the timeline import"
         f"{detail}. Project={project_name!r} File={str(path)!r}. "
         "If Resolve is showing a dialog, close it and try again. "
-        "Otherwise use File > Import > Timeline manually."
+        "If it keeps failing, import manually in Resolve: File > Import > Timeline... and select this FCPXML."
     )
 
 
