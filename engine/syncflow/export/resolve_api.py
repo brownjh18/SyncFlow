@@ -446,6 +446,25 @@ def _collect_clips(folder) -> list:
     return clips
 
 
+def _import_source_media(project, source_dir: Path) -> None:
+    """Import source media into the media pool so Resolve can resolve paths."""
+    if not source_dir.is_dir():
+        return
+    pool = _try(project, "GetMediaPool")
+    if pool is None:
+        return
+    exts = {'.mp4','.mov','.m4v','.mxf','.mkv','.avi','.mts','.m2ts','.mp3','.wav','.aac','.m4a','.aif','.aiff','.flac','.mpg','.mpeg','.wmv','.webm'}
+    files = [str(p) for p in source_dir.iterdir() if p.is_file() and p.suffix.lower() in exts]
+    if not files:
+        return
+    # Try batch import, then fall back to per-file.
+    result = _try(pool, "ImportMedia", files)
+    if result:
+        return
+    for f in files:
+        _try(pool, "ImportMedia", [f])
+
+
 def _relink_media(project, source_dir: str) -> None:
     """Best-effort relink of offline clips after FCPXML import."""
     if not source_dir:
@@ -607,7 +626,7 @@ def import_fcpxml(
             # Don't fail the whole import; the video timeline is already there.
             print(f"[syncflow] warning: could not place separate audio tracks: {exc}")
 
-    # Best-effort relink if media came in offline.
+    # Best-effort: import source media into pool, then relink if needed.
     try:
         src_dir = None
         if timeline_json:
@@ -615,7 +634,9 @@ def import_fcpxml(
             src_dir = data.get("source_dir") or None
         if not src_dir:
             src_dir = str(path.parent.parent)
-        _progress(85, "Relinking media...")
+        _progress(80, "Importing source media...")
+        _import_source_media(project, Path(str(src_dir)))
+        _progress(88, "Relinking media...")
         _relink_media(project, str(src_dir))
     except Exception:
         pass
