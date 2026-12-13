@@ -1,4 +1,4 @@
-"""Talk to DaVinci Resolve through its scripting API.
+﻿"""Talk to DaVinci Resolve through its scripting API.
 
 Importing the FCPXML we generate is the most reliable path: Resolve's own
 importer handles gaps, lanes, and rate conforms, so we get a real timeline with
@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import json
 import sys
 import time
 from datetime import datetime
@@ -438,6 +439,31 @@ def _import_timeline(project_manager, project, path: Path, base_name: str | None
     )
 
 
+def _collect_clips(folder) -> list:
+    clips = list(_try(folder, "GetClipList") or [])
+    for sub in list(_try(folder, "GetSubFolderList") or []):
+        clips.extend(_collect_clips(sub))
+    return clips
+
+
+def _relink_media(project, source_dir: str) -> None:
+    """Best-effort relink of offline clips after FCPXML import."""
+    if not source_dir:
+        return
+    pool = _try(project, "GetMediaPool")
+    if pool is None:
+        return
+    root = _try(pool, "GetRootFolder")
+    if root is None:
+        return
+    clips = _collect_clips(root)
+    if not clips:
+        return
+    # Try common Resolve scripting signatures.
+    _try(pool, "RelinkClips", clips, source_dir)
+    _try(pool, "RelinkClips", clips, [source_dir])
+
+
 def _place_audio_clips(project, timeline_json: Path) -> None:
     """Place separate audio track clips into the current timeline via Resolve API."""
     import json
@@ -581,9 +607,24 @@ def import_fcpxml(
             # Don't fail the whole import; the video timeline is already there.
             print(f"[syncflow] warning: could not place separate audio tracks: {exc}")
 
+    # Best-effort relink if media came in offline.
+    try:
+        src_dir = None
+        if timeline_json:
+            data = json.loads(Path(timeline_json).read_text(encoding="utf-8"))
+            src_dir = data.get("source_dir") or None
+        if not src_dir:
+            src_dir = str(path.parent.parent)
+        _progress(85, "Relinking media...")
+        _relink_media(project, str(src_dir))
+    except Exception:
+        pass
+
     # Keep the project on disk with the new timeline in it.
     _progress(90, "Saving Resolve project...")
     _try(project_manager, "SaveProject")
     _progress(100, "Done")
 
     return timeline_name
+
+
